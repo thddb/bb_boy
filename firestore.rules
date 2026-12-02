@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function hasProfile() {
+      return request.auth != null &&
+        exists(/databases/$(db)/documents/users/$(request.auth.uid));
+    }
+    function prof() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
+    }
+    function active() { return hasProfile() && prof().status == 'active'; }
+    function coach()  { return active() && prof().role == 'coach'; }
+
+    // 帳號資料：自己讀自己，教練讀全部；只有教練能核准、升降級、移除
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || coach());
+      allow create: if request.auth.uid == uid
+        && request.resource.data.role == 'player'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['name','email','role','status','wantCoach','created']);
+      allow update, delete: if coach() && request.auth.uid != uid;
+    }
+
+    // 簽到：已核准的帳號只能幫自己簽到；教練可讀全部
+    match /attendance/{id} {
+      allow read: if request.auth != null && (coach() || id.split('_')[1] == request.auth.uid);
+      allow create: if active()
+        && request.resource.data.uid == request.auth.uid
+        && id == request.resource.data.date + '_' + request.auth.uid;
+      allow delete: if coach();
+    }
+
+    // 比賽紀錄與陣容：只有教練
+    match /games/{id}   { allow read, write: if coach(); }
+    match /lineups/{id} { allow read, write: if coach(); }
+  }
+}
