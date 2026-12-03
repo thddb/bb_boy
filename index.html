@@ -59,7 +59,7 @@ function msg(x){return({'auth/email-already-in-use':'這個 Email 已經註冊�
 
 function csv(t){return t.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim()).map(l=>{const o=[];let c='',q=0;for(let i=0;i<l.length;i++){const ch=l[i];if(ch=='"'&&q&&l[i+1]=='"'){c+='"';i++}else if(ch=='"')q=!q;else if(ch==','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o.map(s=>s.trim())})}
 async function loadGames(){return (await getDocs(collection(db,'games'))).docs.map(x=>x.data())}
-function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,HR:0,RBI:0,BB:0,SO:0};p.g.add(r.date+r.opp);['AB','H','HR','RBI','BB','SO'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>({...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp:p.AB+p.BB?(p.H+p.BB)/(p.AB+p.BB):0}))}
+function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};p.g.add(r.date+r.opp);['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>{const tb=p.H+p.D2+2*p.D3+3*p.HR,ob=p.AB+p.BB+p.SF,obp=ob?(p.H+p.BB)/ob:0,slg=p.AB?tb/p.AB:0;return{...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp,slg,ops:obp+slg}})}
 async function upd(id,v,m){await updateDoc(doc(db,'users',id),v);log(m);render()}
 
 const views={
@@ -77,10 +77,9 @@ async roster(){
   const b=(a,id,t)=>`<button data-a="${a}" data-id="${id}">${t}</button>`;
   return `<p class="d">待核准的帳號排在最前面。</p><div class="sc"><table><tr><th>姓名<th>身分<th>狀態<th></tr>`+a.map(u=>`<tr><td>${esc(u.name)}<td>${u.role==='coach'?'教練':'球員'}${u.wantCoach&&u.role!=='coach'?'（申請教練）':''}<td>${u.status==='pending'?'待核准':'已加入'}<td>`+(u.id===U.uid?'<span class="d">你自己</span>':(u.status==='pending'?b('ap',u.id,'核准'):'')+(u.role==='coach'?b('dm',u.id,'降為球員'):b('pr',u.id,'升為教練'))+b('rm',u.id,'移除'))).join('')+'</table></div>'},
 async stats(){
-  const g=agg(await loadGames()).sort((a,b)=>b.avg-a.avg);
+  const g=agg(await loadGames()).sort((a,b)=>b.ops-a.ops);
   return `<p>匯入比賽紀錄</p><p class="d">範本會列出已核准隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><p><button data-a="template">下載 CSV 範本</button></p><input type="file" id="f" accept=".csv"><button data-a="imp">匯入</button><h3>數據總覽</h3>`+
-  (g.length?`<div class="sc"><table><tr><th>球員<th>出賽<th>打數<th>安打<th>全壘打<th>打點<th>四死球<th>三振<th>打擊率<th>上壘率</tr>`+g.map(p=>`<tr><td>${esc(p.player)}<td>${p.G}<td>${p.AB}<td>${p.H}<td>${p.HR}<td>${p.RBI}<td>${p.BB}<td>${p.SO}<td>${f3(p.avg)}<td>${f3(p.obp)}`).join('')+'</table></div>':'<p class="d">還沒有資料，先匯入一份 CSV。</p>')},
-async lineup(){
+  (g.length?`<div class="sc"><table><tr><th>球員<th>出賽<th>打數<th>安打<th>全壘打<th>打點<th>四死球<th>三振<th>打擊率<th>上壘率<th>長打率<th>OPS</tr>`+g.map(p=>`<tr><td>${esc(p.player)}<td>${p.G}<td>${p.AB}<td>${p.H}<td>${p.HR}<td>${p.RBI}<td>${p.BB}<td>${p.SO}<td>${f3(p.avg)}<td>${f3(p.obp)}<td>${f3(p.slg)}<td>${f3(p.ops)}`).join('')+'</table></div>':'<p class="d">還沒有資料，先匯入一份 CSV。</p>')},async lineup(){
   const d=LD;
   const [us,at,gm,ls]=await Promise.all([getDocs(collection(db,'users')),getDocs(query(collection(db,'attendance'),where('date','==',d))),loadGames(),getDoc(doc(db,'lineups',d))]);
   const st=Object.fromEntries(agg(gm).map(p=>[p.player,p])),here=new Set(at.docs.map(x=>x.data().uid));
@@ -141,9 +140,9 @@ const A={
   async template(){
     const snapshot=await getDocs(collection(db,'users'));
     const names=snapshot.docs.map(x=>x.data()).filter(u=>u.status==='active'&&u.name).map(u=>u.name).sort((a,b)=>a.localeCompare(b,'zh-Hant'));
-    const headers='日期,對手,球員,打數,安打,全壘打,打點,四死球,三振';
+    const headers='日期,對手,球員,打數,安打,二壘安打,三壘安打,全壘打,打點,四死球,三振,高飛犧牲打';
     const cell=value=>{const text=String(value??'');return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text};
-    const rows=[headers,...names.map(name=>['','',name,'','','','','',''].map(cell).join(','))];
+    const rows=[headers,...names.map(name=>['','',name,'','','','','','','','',''].map(cell).join(','))];
     const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');
     a.href=url;a.download='比賽紀錄範本.csv';a.click();
@@ -152,12 +151,12 @@ const A={
   async imp(){
     const f=$('#f').files[0];if(!f)return log('請先選擇 CSV 檔');
     const r=csv(await f.text()),H=r.shift()||[];
-    const K={日期:'date',對手:'opp',球員:'player',打數:'AB',安打:'H',全壘打:'HR',打點:'RBI',四死球:'BB',三振:'SO'},ix=H.map(h=>K[h]);
+    const K={日期:'date',對手:'opp',球員:'player',打數:'AB',安打:'H',二壘安打:'D2',三壘安打:'D3',全壘打:'HR',打點:'RBI',四死球:'BB',三振:'SO',高飛犧牲打:'SF'},ix=H.map(h=>K[h]);
     if(!ix.includes('date')||!ix.includes('player'))return log('找不到「日期」「球員」欄位，請確認標題列');
-    const rows=r.map(c=>{const o={};ix.forEach((k,i)=>k&&(o[k]=c[i]??''));o.date=o.date.replace(/\//g,'-');['AB','H','HR','RBI','BB','SO'].forEach(k=>o[k]=+o[k]||0);o.opp=o.opp||'';return o}).filter(o=>o.date&&o.player);
+    const rows=r.map(c=>{const o={};ix.forEach((k,i)=>k&&(o[k]=c[i]??''));o.date=o.date.replace(/\//g,'-');['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>o[k]=+o[k]||0);o.opp=o.opp||'';return o}).filter(o=>o.date&&o.player);
     for(let i=0;i<rows.length;i+=400){const b=writeBatch(db);rows.slice(i,i+400).forEach(o=>b.set(doc(db,'games',[o.date,o.opp,o.player].join('_').replace(/\//g,'-')),o));await b.commit()}
     log(`已匯入 ${rows.length} 筆`);render()},
-  sug(){
+      sug(){
     const a=PL.filter(p=>p.here).sort((x,y)=>(y.avg??-1)-(x.avg??-1)).slice(0,9);
     document.querySelectorAll('.pl').forEach((s,i)=>s.value=a[i]?.id||'');
     log(a.length?'已依出席和打擊率填入，守備位置請自己選':'今天還沒有人簽到')},
