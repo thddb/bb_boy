@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棒球隊系統</title>
+<script>
+try{var t=localStorage.getItem('th')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}
+</script>
+<style>
+:root{--bg:#fff;--fg:#000;--dim:#777;--line:#000}
+[data-theme=dark]{--bg:#000;--fg:#ddd;--dim:#777;--line:#ddd;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 "Times New Roman","Noto Serif TC","Songti TC",PMingLiU,serif}
+#app{max-width:760px;margin:0 auto;padding:24px 16px 80px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;border-bottom:1px solid var(--line);padding-bottom:8px}
+#ttl{font-size:1.3em;margin-right:auto}
+h3{font-weight:normal;margin:24px 0 4px;border-bottom:1px solid var(--line)}
+button{font:inherit;color:var(--fg);background:none;border:1px solid var(--line);padding:1px 12px;cursor:pointer;margin:0 6px 6px 0}
+button:hover{background:var(--fg);color:var(--bg)}
+nav button{border:0;padding:0 2px;margin:0}
+nav button.on{text-decoration:underline}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);padding:1px 6px;margin:0 6px 6px 0;max-width:100%}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:2px 12px 2px 0;border-bottom:1px dotted var(--dim);white-space:nowrap;font-weight:normal}
+.sc{overflow-x:auto}
+.d{color:var(--dim)}
+#log{min-height:9em;font-size:.9em;margin:12px 0}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="app">
+<header><span id="ttl">棒球隊</span><nav id="nav"></nav></header>
+<div id="log" aria-live="polite"></div>
+<main id="main"></main>
+</div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,getDocs,collection,deleteDoc,updateDoc,writeBatch,serverTimestamp,query,where} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// 到 Firebase Console → 專案設定 → 你的應用程式 → 網頁應用程式，把 firebaseConfig 貼在這裡
+const cfg={apiKey:"AIzaSyDgu93UfzThArwTLL48FQzBR0kP3WzNGxs",authDomain:"ccu-baseball-team.firebaseapp.com",projectId:"ccu-baseball-team",storageBucket:"ccu-baseball-team.firebasestorage.app",messagingSenderId:"809746376032",appId:"1:809746376032:web:14f0f3c3c5f0b0bb6fea05"};
+
+const app=initializeApp(cfg),auth=getAuth(app),db=getFirestore(app);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const dark=()=>document.documentElement.dataset.theme==='dark';
+const f3=n=>n.toFixed(3).replace(/^0/,'');
+const TABS=[['checkin','簽到'],['roster','球員'],['stats','數據'],['lineup','陣容']];
+const POS=['投','捕','一','二','三','游','左','中','右','DH'];
+let U,P,tab='checkin',mode='login',busy=0,LD=today(),PL=[];
+
+function log(m){const l=$('#log'),d=document.createElement('div');d.textContent=m;l.prepend(d);[...l.children].forEach((c,i)=>c.style.opacity=Math.max(.15,1-i*.18));while(l.children.length>6)l.lastChild.remove()}
+function msg(x){return({'auth/email-already-in-use':'這個 Email 已經註冊過','auth/weak-password':'密碼至少 6 碼','auth/invalid-credential':'Email 或密碼錯誤','auth/invalid-email':'Email 格式不正確','permission-denied':'沒有權限做這件事'})[x.code]||('錯誤：'+(x.code||x.message))}
+
+function csv(t){return t.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim()).map(l=>{const o=[];let c='',q=0;for(let i=0;i<l.length;i++){const ch=l[i];if(ch=='"'&&q&&l[i+1]=='"'){c+='"';i++}else if(ch=='"')q=!q;else if(ch==','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o.map(s=>s.trim())})}
+async function loadGames(){return (await getDocs(collection(db,'games'))).docs.map(x=>x.data())}
+function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};p.g.add(r.date+r.opp);['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>{const tb=p.H+p.D2+2*p.D3+3*p.HR,ob=p.AB+p.BB+p.SF,obp=ob?(p.H+p.BB)/ob:0,slg=p.AB?tb/p.AB:0;return{...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp,slg,ops:obp+slg}})}
+async function upd(id,v,m){await updateDoc(doc(db,'users',id),v);log(m);render()}
+
+const views={
+async checkin(){
+  const d=today(),id=d+'_'+U.uid;let done=false;
+  try{done=(await getDoc(doc(db,'attendance',id))).exists()}catch{}
+  let h=`<p>${d}　${esc(P.name)}</p>`+(done?'<p>今天已經簽到。</p>':'<button data-a="ci">簽到</button>');
+  if(P.role==='coach'){
+    const s=await getDocs(query(collection(db,'attendance'),where('date','==',d)));
+    h+=`<h3>今日出席（${s.size}）</h3><p>${s.docs.map(x=>esc(x.data().name)).join('、')||'還沒有人簽到。'}</p>`}
+  return h},
+async roster(){
+  const s=await getDocs(collection(db,'users'));
+  const a=s.docs.map(x=>({id:x.id,...x.data()})).sort((x,y)=>(x.status=='pending'?0:1)-(y.status=='pending'?0:1)||x.name.localeCompare(y.name));
+  const b=(a,id,t)=>`<button data-a="${a}" data-id="${id}">${t}</button>`;
+  return `<p class="d">待核准的帳號排在最前面。</p><div class="sc"><table><tr><th>姓名<th>身分<th>狀態<th></tr>`+a.map(u=>`<tr><td>${esc(u.name)}<td>${u.role==='coach'?'教練':'球員'}${u.wantCoach&&u.role!=='coach'?'（申請教練）':''}<td>${u.status==='pending'?'待核准':'已加入'}<td>`+(u.id===U.uid?'<span class="d">你自己</span>':(u.status==='pending'?b('ap',u.id,'核准'):'')+(u.role==='coach'?b('dm',u.id,'降為球員'):b('pr',u.id,'升為教練'))+b('rm',u.id,'移除'))).join('')+'</table></div>'},
+async stats(){
+  const g=agg(await loadGames()).sort((a,b)=>b.ops-a.ops);
+  return `<p>匯入比賽紀錄</p><p class="d">範本會列出已核准隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><p><button data-a="template">下載 CSV 範本</button></p><input type="file" id="f" accept=".csv"><button data-a="imp">匯入</button><h3>數據總覽</h3>`+
+  (g.length?`<div class="sc"><table><tr><th>球員<th>出賽<th>打數<th>安打<th>全壘打<th>打點<th>四死球<th>三振<th>打擊率<th>上壘率<th>長打率<th>OPS</tr>`+g.map(p=>`<tr><td>${esc(p.player)}<td>${p.G}<td>${p.AB}<td>${p.H}<td>${p.HR}<td>${p.RBI}<td>${p.BB}<td>${p.SO}<td>${f3(p.avg)}<td>${f3(p.obp)}<td>${f3(p.slg)}<td>${f3(p.ops)}`).join('')+'</table></div>':'<p class="d">還沒有資料，先匯入一份 CSV。</p>')},async lineup(){
+  const d=LD;
+  const [us,at,gm,ls]=await Promise.all([getDocs(collection(db,'users')),getDocs(query(collection(db,'attendance'),where('date','==',d))),loadGames(),getDoc(doc(db,'lineups',d))]);
+  const st=Object.fromEntries(agg(gm).map(p=>[p.player,p])),here=new Set(at.docs.map(x=>x.data().uid));
+  PL=us.docs.map(x=>({id:x.id,...x.data()})).filter(u=>u.status==='active').map(u=>({...u,here:here.has(u.id),avg:st[u.name]?st[u.name].avg:null}));
+  const opts='<option value="">—'+PL.map(p=>`<option value="${p.id}">${esc(p.name)}${p.here?'　✓':''}${p.avg!=null?'　'+f3(p.avg):''}`).join('');
+  const cur=ls.exists()?ls.data():{order:[],opp:''};
+  let rows='';
+  for(let i=0;i<9;i++){const c=cur.order[i]||{};
+    rows+=`<tr><td>第 ${i+1} 棒<td><select class="pl">${c.pid?opts.replace(`value="${c.pid}">`,`value="${c.pid}" selected>`):opts}</select><td><select class="ps"><option value="">—${POS.map(s=>`<option${s==c.pos?' selected':''}>${s}`).join('')}</select>`}
+  return `<p>日期 <input type="date" id="ld" value="${d}"> 對手 <input id="op" value="${esc(cur.opp)}"></p><p class="d">✓ 表示當天已簽到，後面的數字是打擊率。</p><div class="sc"><table>${rows}</table></div><p><button data-a="sug">建議排序</button><button data-a="sv">儲存陣容</button></p>`}
+};
+
+function authView(){
+  const r=mode==='reg';
+  return (cfg.apiKey.startsWith('貼上')?'<p>⚠ 還沒填入 firebaseConfig，請先在 index.html 設定。</p>':'')+
+  `<p>${r?'註冊新帳號':'登入'}</p><input id="em" type="email" placeholder="Email" autocomplete="email"><br><input id="pw" type="password" placeholder="密碼（至少 6 碼）" autocomplete="${r?'new-password':'current-password'}"><br>`+
+  (r?`<input id="nm" placeholder="姓名"><br><select id="wc"><option value="0">我是球員<option value="1">我是教練（需現任教練授權）</select><br>`:'')+
+  `<button data-a="${r?'reg':'login'}">${r?'註冊':'登入'}</button><button data-a="mode" data-v="${r?'login':'reg'}">${r?'回到登入':'沒有帳號？註冊'}</button>`+
+  (r?'':'<p><button data-a="reset">忘記密碼？寄送重設連結</button></p>')}
+
+function render(){
+  const ok=P?.status==='active',co=ok&&P.role==='coach';
+  if(!co&&tab!=='checkin')tab='checkin';
+  $('#nav').innerHTML=(ok?TABS.filter((t,i)=>!i||co).map(t=>`<button class="${t[0]==tab?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join(''):'')+`<button data-a="th">${dark()?'日間':'夜間'}</button>`+(U?'<button data-a="lo">登出</button>':'');
+  const m=$('#main');
+  if(!U){m.innerHTML=authView();return}
+  if(!P){m.innerHTML='<p>找不到這個帳號的隊員資料，可能已被教練移除。</p>';return}
+  if(!ok){m.innerHTML=`<p>${esc(P.name)}，註冊已送出，等教練核准後就能使用。</p>`;return}
+  m.innerHTML='<p class="d">讀取中⋯</p>';
+  views[tab]().then(h=>m.innerHTML=h).catch(x=>{m.innerHTML='';log(msg(x))})
+}
+
+const A={
+  tab(d){tab=d.v;render()},
+  th(){const t=dark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('th',t)}catch{}render()},
+  lo(){signOut(auth)},
+  mode(d){mode=d.v;render()},
+  async login(){await signInWithEmailAndPassword(auth,$('#em').value.trim(),$('#pw').value)},
+  async reset(){
+    const email=$('#em').value.trim();
+    if(!email)return log('請先輸入註冊時使用的 Email');
+    try{await sendPasswordResetEmail(auth,email);log('密碼重設連結已寄出，請查看信箱（含垃圾郵件）')}
+    catch(x){log(msg(x))}
+  },
+  async reg(){
+    const n=$('#nm').value.trim();if(!n)return log('請填寫姓名');
+    busy=1;
+    try{const e=$('#em').value.trim(),c=await createUserWithEmailAndPassword(auth,e,$('#pw').value);
+      const p={name:n,email:e,role:'player',status:'pending',wantCoach:$('#wc').value==='1',created:serverTimestamp()};
+      await setDoc(doc(db,'users',c.user.uid),p);U=c.user;P=p;log('註冊完成，等待教練核准')}
+    catch(x){log(msg(x))}
+    busy=0;render()},
+  async ci(){const d=today();await setDoc(doc(db,'attendance',d+'_'+U.uid),{uid:U.uid,name:P.name,date:d,ts:serverTimestamp()});log('簽到完成');render()},
+  ap(d){return upd(d.id,{status:'active'},'已核准')},
+  pr(d){if(confirm('確定要把這位球員升為教練？'))return upd(d.id,{role:'coach',status:'active'},'已升為教練')},
+  dm(d){if(confirm('確定要把這位教練降為球員？'))return upd(d.id,{role:'player'},'已降為球員')},
+  async rm(d){if(!confirm('確定要從名單移除這個帳號？'))return;await deleteDoc(doc(db,'users',d.id));log('已移除');render()},
+  async template(){
+    const snapshot=await getDocs(collection(db,'users'));
+    const names=snapshot.docs.map(x=>x.data()).filter(u=>u.status==='active'&&u.name).map(u=>u.name).sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+    const headers='日期,對手,球員,打數,安打,二壘安打,三壘安打,全壘打,打點,四死球,三振,高飛犧牲打';
+    const cell=value=>{const text=String(value??'');return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text};
+    const rows=[headers,...names.map(name=>['','',name,'','','','','','','','',''].map(cell).join(','))];
+    const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');
+    a.href=url;a.download='比賽紀錄範本.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),0)
+  },
+  async imp(){
+    const f=$('#f').files[0];if(!f)return log('請先選擇 CSV 檔');
+    const r=csv(await f.text()),H=r.shift()||[];
+    const K={日期:'date',對手:'opp',球員:'player',打數:'AB',安打:'H',二壘安打:'D2',三壘安打:'D3',全壘打:'HR',打點:'RBI',四死球:'BB',三振:'SO',高飛犧牲打:'SF'},ix=H.map(h=>K[h]);
+    if(!ix.includes('date')||!ix.includes('player'))return log('找不到「日期」「球員」欄位，請確認標題列');
+    const rows=r.map(c=>{const o={};ix.forEach((k,i)=>k&&(o[k]=c[i]??''));o.date=o.date.replace(/\//g,'-');['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>o[k]=+o[k]||0);o.opp=o.opp||'';return o}).filter(o=>o.date&&o.player);
+    for(let i=0;i<rows.length;i+=400){const b=writeBatch(db);rows.slice(i,i+400).forEach(o=>b.set(doc(db,'games',[o.date,o.opp,o.player].join('_').replace(/\//g,'-')),o));await b.commit()}
+    log(`已匯入 ${rows.length} 筆`);render()},
+      sug(){
+    const a=PL.filter(p=>p.here).sort((x,y)=>(y.avg??-1)-(x.avg??-1)).slice(0,9);
+    document.querySelectorAll('.pl').forEach((s,i)=>s.value=a[i]?.id||'');
+    log(a.length?'已依出席和打擊率填入，守備位置請自己選':'今天還沒有人簽到')},
+  async sv(){
+    const pl=[...document.querySelectorAll('.pl')],ps=[...document.querySelectorAll('.ps')];
+    const order=pl.map((s,i)=>({pid:s.value,name:PL.find(p=>p.id==s.value)?.name||'',pos:ps[i].value})).filter(o=>o.pid);
+    const dup=a=>new Set(a).size<a.length;
+    if(dup(order.map(o=>o.pid)))return log('同一位球員重複出現');
+    if(dup(order.map(o=>o.pos).filter(Boolean)))return log('守備位置重複');
+    await setDoc(doc(db,'lineups',LD),{date:LD,opp:$('#op').value.trim(),order,saved:serverTimestamp()});
+    log(`陣容已儲存（${order.length} 人）`)}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)Promise.resolve(A[b.dataset.a](b.dataset)).catch(x=>log(msg(x)))});
+document.addEventListener('change',e=>{if(e.target.id==='ld'&&e.target.value){LD=e.target.value;render()}});
+
+onAuthStateChanged(auth,async u=>{
+  if(busy)return;
+  U=u;P=null;
+  if(u){try{const s=await getDoc(doc(db,'users',u.uid));P=s.exists()?s.data():null}catch(x){log(msg(x))}}
+  render()});
+render();
+</script>
+</body>
+</html>
