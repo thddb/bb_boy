@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "ccu-baseball",
+    "site": "ccu-baseball-team",
     "public": "public",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
   }
