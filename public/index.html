@@ -135,6 +135,9 @@ function msg(x){return({'auth/email-already-in-use':'這個 Email 已經註冊�
 function csv(t){return t.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim()).map(l=>{const o=[];let c='',q=0;for(let i=0;i<l.length;i++){const ch=l[i];if(ch=='"'&&q&&l[i+1]=='"'){c+='"';i++}else if(ch=='"')q=!q;else if(ch==','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o.map(s=>s.trim())})}
 async function loadGames(){return (await getDocs(collection(db,'games'))).docs.map(x=>x.data())}
 function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};p.g.add(r.date+r.opp);['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>{const tb=p.H+p.D2+2*p.D3+3*p.HR,ob=p.AB+p.BB+p.SF,obp=ob?(p.H+p.BB)/ob:0,slg=p.AB?tb/p.AB:0;return{...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp,slg,ops:obp+slg}})}
+const ip2outs=v=>{const n=parseFloat(v)||0,w=Math.floor(n),f=Math.round((n-w)*10);return w*3+(f===1?1:f===2?2:0)};
+const outs2ip=o=>`${Math.floor(o/3)}.${o%3}`;
+const calcEra=(er,o)=>o<=0?(er>0?'∞':'0.00'):((er*27)/o).toFixed(2);
 async function upd(id,v,m){await updateDoc(doc(db,'users',id),v);log(m);render()}
 const gkey=r=>nd(r.date)+'|'+r.opp;
 
@@ -181,7 +184,7 @@ checkin:{
     return {d,mine,list}},
   html({d,mine,list}){
     let h=`<div class="cols"><section class="card" style="flex:1 1 320px;max-width:520px" aria-label="簽到"><p class="d">${md(d)}（${wd(d)}）</p><h2 style="font-size:22px">${esc(P.name)}${P.num?` <span class="d" style="font-weight:400">#${esc(P.num)}</span>`:''}</h2>`+
-      (mine?`<p class="ok">今天已經簽到${mine.ts?.toDate?'　'+hm(mine.ts.toDate()):''}</p>`:'<button class="btn pri big" data-a="ci">簽到</button>')+'</section>';
+      (mine?`<p class="ok">今天已經簽到${mine.ts?.toDate?' '+hm(mine.ts.toDate()):''}</p>`:'<button class="btn pri big" data-a="ci">簽到</button>')+'</section>';
     if(list)h+=`<section class="card" style="flex:2 1 320px" aria-label="今日簽到名單"><div class="row"><h2>今日簽到</h2><span class="d">${list.length} 人</span></div>`+
       (list.length?'<ul class="list">'+list.map(r=>`<li><span class="d">${r.num?'#'+esc(r.num):''}</span><span>${esc(r.name)}</span><span class="d num">${r.t?hm(r.t):''}</span></li>`).join('')+'</ul>':'<p class="empty">還沒有人簽到。</p>')+'</section>';
     return h+'</div>'}},
@@ -200,9 +203,10 @@ roster:{
 
 stats:{
   async load(){
-    const [g,us]=await Promise.all([loadGames(),getDocs(collection(db,'users'))]);
-    return {g,num:Object.fromEntries(us.docs.map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||'']))}},
-  html({g,num}){
+    const [g,us,ps]=await Promise.all([loadGames(),getDocs(collection(db,'users')),getDocs(collection(db,'pitching_stats'))]);
+    const pitch=ps.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    return {g,pitch,num:Object.fromEntries(us.docs.map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||'']))}},
+  html({g,pitch,num}){
     let rows=g;
     if(SF==='last5'){const ks=new Set([...new Set(g.map(gkey))].sort().reverse().slice(0,5));rows=g.filter(r=>ks.has(gkey(r)))}
     const a=agg(rows),nm=p=>`${esc(p.player)}${num[p.player]?' #'+esc(num[p.player]):''}`;
@@ -219,9 +223,12 @@ stats:{
       const by={};g.filter(r=>r.player===TR).forEach(r=>(by[gkey(r)]??=[]).push(r));
       let acc=[];const pts=Object.keys(by).sort().map(k=>{acc=acc.concat(by[k]);const s=agg(acc)[0];return{d:k.split('|')[0],v:TM==='ops'?s.ops:s.avg}});
       trend=`<section class="card" aria-label="表現趨勢" style="max-width:640px"><div class="row"><h2>表現趨勢：${num[TR]?'#'+esc(num[TR])+' ':''}${esc(TR)}</h2><button class="btn sm" data-a="tr" data-v="">關閉</button></div><p class="d s">${TM==='ops'?'OPS':'打擊率'}，逐場累計（整季）</p>${trendSvg(pts,TR,TM==='ops'?'OPS':'打擊率')}<div class="bar">${pill('avg','打擊率',TM,'tm')}${pill('ops','OPS',TM,'tm')}</div></section>`}
+    const ptb=pitch.map(r=>{const o=r.outs??ip2outs(r.ip);return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td>${outs2ip(o)}</td><td>${r.er??0}</td><td>${r.uer??0}</td><td>${r.bb??0}</td><td>${r.so??0}</td><td style="font-weight:700;color:var(--pri)">${calcEra(+r.er||0,o)}</td></tr>`}).join('');
+    const psec=`<section class="card" aria-label="投手數據"><h2>投手數據</h2><div class="bar"><input id="pn" placeholder="球員姓名" style="width:130px"><input id="pd" type="date" value="${today()}"><label class="s">投球局數<input id="pip" type="number" step="0.1" min="0" placeholder="5.1" style="width:84px"></label><label class="s">責失分<input id="per" type="number" min="0" value="0" style="width:72px"></label><label class="s">非責失分<input id="puer" type="number" min="0" value="0" style="width:72px"></label><label class="s">四壞球<input id="pbb" type="number" min="0" value="0" style="width:72px"></label><label class="s">三振<input id="pso" type="number" min="0" value="0" style="width:72px"></label><span class="pill-note num" id="pera">ERA 0.00</span><button class="btn acc" data-a="padd">新增紀錄</button></div>`+
+      (pitch.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">投球局數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">自責分率 ERA</th></tr></thead><tbody>${ptb}</tbody></table></div>`:'<p class="empty">還沒有投手紀錄，先在上方新增一筆。</p>')+'</section>';
     return `<div style="display:flex;flex-direction:column;gap:20px">${lb}${trend}<section class="card" aria-label="打者數據"><div class="row"><h2>打者數據</h2><div class="bar" role="group" aria-label="篩選範圍">${pill('all','整季',SF,'sf')}${pill('last5','最近 5 場',SF,'sf')}</div></div>`+
       (a.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th>${th}</tr></thead><tbody>${tb}</tbody></table></div><p class="d s">點欄位標題可以改變排序；點球員名字看他的表現趨勢。</p>`:'<p class="empty">還沒有資料，先在下方匯入一份 CSV。</p>')+
-      `</section><section class="card" aria-label="匯入比賽紀錄"><h2>匯入比賽紀錄（CSV）</h2><p class="d s">範本會列出已核准隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><div class="bar"><button class="btn" data-a="template">下載 CSV 範本</button><input type="file" id="f" accept=".csv" aria-label="選擇 CSV 檔"><button class="btn acc" data-a="imp">匯入</button></div></section></div>`}},
+      `</section>${psec}<section class="card" aria-label="匯入比賽紀錄"><h2>匯入比賽紀錄（CSV）</h2><p class="d s">範本會列出已核准隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><div class="bar"><button class="btn" data-a="template">下載 CSV 範本</button><input type="file" id="f" accept=".csv" aria-label="選擇 CSV 檔"><button class="btn acc" data-a="imp">匯入</button></div></section></div>`}},
 
 lineup:{
   async load(){
@@ -321,6 +328,13 @@ const A={
     await updateDoc(doc(db,'users',d.id),{num,pos});
     if(d.id===U.uid)Object.assign(P,{num,pos});
     EDIT=null;log('已更新背號和守備位置');render()},
+  async padd(){
+    const player=$('#pn').value.trim(),date=$('#pd').value;
+    if(!player||!date)return log('請填寫球員姓名與日期');
+    const ipRaw=parseFloat($('#pip').value)||0,outs=ip2outs(ipRaw);
+    const er=+$('#per').value||0,uer=+$('#puer').value||0,bb=+$('#pbb').value||0,so=+$('#pso').value||0;
+    await setDoc(doc(db,'pitching_stats',[date,player,Date.now()].join('_')),{player,date,ip:ipRaw,outs,er,uer,bb,so,era:calcEra(er,outs),ts:serverTimestamp()});
+    log('已新增投手紀錄');render()},
   async template(){
     const snapshot=await getDocs(collection(db,'users'));
     const names=snapshot.docs.map(x=>x.data()).filter(u=>u.status==='active'&&u.name).map(u=>u.name).sort(zh);
@@ -380,7 +394,13 @@ function download(blob,name){const u=URL.createObjectURL(blob),a=document.create
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)Promise.resolve(A[b.dataset.a](b.dataset,b)).catch(x=>log(msg(x)))});
 document.addEventListener('change',e=>{if(e.target.id==='ld'&&e.target.value){LD=e.target.value;render()}});
-document.addEventListener('input',e=>{if(e.target.id==='op'&&C)C.opp=e.target.value});
+document.addEventListener('input',e=>{
+  if(e.target.id==='op'&&C)C.opp=e.target.value;
+  if(['pip','per'].includes(e.target.id)&&$('#pera')){
+    const o=ip2outs($('#pip')?.value),er=+$('#per')?.value||0;
+    $('#pera').textContent='ERA '+calcEra(er,o);
+  }
+});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='pw'||e.target.id==='em'))$(mode==='reg'?'[data-a=reg]':'[data-a=login]')?.click()});
 
 onAuthStateChanged(auth,async u=>{
