@@ -31,7 +31,7 @@ flowchart LR
 
 > 待補充（前端、後端、資料庫、部署平台）
 
-Firestore 權限規則維護於 `firestore.rules`，合併到 `main` 時會與網站一同部署。
+Firestore 權限規則維護於 `firestore.rules`。目前 GitHub Actions 只部署 Hosting；規則更新需另行使用具備 Firestore 權限的 Firebase 帳號部署。
 
 ## 📁 專案結構
 
