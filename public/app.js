@@ -151,14 +151,16 @@ stats:{
     const th=cols.map(([k,t,l])=>`<th scope="col"${l?' class="l"':''}${SK===k?` aria-sort="${SD>0?'ascending':'descending'}"`:''}><button data-a="sort" data-v="${k}" class="${SK===k?'on':''}">${t}${SK===k?(SD>0?' ▲':' ▼'):''}</button></th>`).join('');
     const tb=a.map(p=>`<tr><td class="l d">${num[p.player]?'#'+esc(num[p.player]):''}</td><td class="l"><button class="lk" data-a="tr" data-v="${esc(p.player)}">${esc(p.player)}</button></td><td>${p.G}</td><td>${p.AB}</td><td>${p.H}</td><td>${p.HR}</td><td>${p.RBI}</td><td>${p.BB}</td><td>${p.SO}</td><td>${f3(p.avg)}</td><td>${f3(p.obp)}</td><td>${f3(p.slg)}</td><td style="font-weight:700;color:var(--pri)">${f3(p.ops)}</td></tr>`).join('');
 
+    const addBatBar=isCo?`<div class="bar"><input id="gn" placeholder="球員姓名" style="width:110px"><input id="gd" type="date" value="${today()}"><input id="go" placeholder="對手" style="width:90px"><label class="s">打數<input id="gab" type="number" min="0" value="0" style="width:60px"></label><label class="s">安打<input id="gh" type="number" min="0" value="0" style="width:60px"></label><label class="s">2B<input id="gd2" type="number" min="0" value="0" style="width:56px"></label><label class="s">3B<input id="gd3" type="number" min="0" value="0" style="width:56px"></label><label class="s">HR<input id="ghr" type="number" min="0" value="0" style="width:56px"></label><label class="s">打點<input id="grbi" type="number" min="0" value="0" style="width:60px"></label><label class="s">四死<input id="gbb" type="number" min="0" value="0" style="width:60px"></label><label class="s">三振<input id="gso" type="number" min="0" value="0" style="width:60px"></label><label class="s">犧牲<input id="gsf" type="number" min="0" value="0" style="width:56px"></label><button class="btn acc" data-a="gadd">新增打擊</button></div>`:'';
+
     const gSorted=[...rows].sort((x,y)=>String(y.date||'').localeCompare(String(x.date||''))||zh(x.player,y.player));
     const gDetRows=gSorted.map(r=>{
       if(isCo&&EG_ID===r._id){
-        return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l"><input id="eg_p" class="mini" value="${esc(r.player||'')}" style="width:100px"></td><td><input id="eg_d" type="date" class="mini" value="${esc(r.date||'')}"></td><td><input id="eg_o" class="mini" value="${esc(r.opp||'')}" style="width:90px"></td><td><input id="eg_ab" type="number" min="0" class="mini" value="${r.AB??0}" style="width:62px"></td><td><input id="eg_h" type="number" min="0" class="mini" value="${r.H??0}" style="width:62px"></td><td><input id="eg_hr" type="number" min="0" class="mini" value="${r.HR??0}" style="width:62px"></td><td><input id="eg_rbi" type="number" min="0" class="mini" value="${r.RBI??0}" style="width:62px"></td><td><input id="eg_bb" type="number" min="0" class="mini" value="${r.BB??0}" style="width:62px"></td><td><input id="eg_so" type="number" min="0" class="mini" value="${r.SO??0}" style="width:62px"></td><td class="l"><div class="bar"><button class="btn pri sm" data-a="gsave" data-id="${esc(r._id)}">儲存</button><button class="btn sm" data-a="gcancel">取消</button></div></td></tr>`;
+        return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l"><input id="eg_p" class="mini" value="${esc(r.player||'')}" style="width:96px"></td><td><input id="eg_d" type="date" class="mini" value="${esc(r.date||'')}"></td><td><input id="eg_o" class="mini" value="${esc(r.opp||'')}" style="width:86px"></td><td><input id="eg_ab" type="number" min="0" class="mini" value="${r.AB??0}" style="width:58px"></td><td><input id="eg_h" type="number" min="0" class="mini" value="${r.H??0}" style="width:58px"></td><td><input id="eg_hr" type="number" min="0" class="mini" value="${r.HR??0}" style="width:58px"></td><td><input id="eg_rbi" type="number" min="0" class="mini" value="${r.RBI??0}" style="width:58px"></td><td><input id="eg_bb" type="number" min="0" class="mini" value="${r.BB??0}" style="width:58px"></td><td><input id="eg_so" type="number" min="0" class="mini" value="${r.SO??0}" style="width:58px"></td><td class="l"><div class="bar"><button class="btn pri sm" data-a="gsave" data-id="${esc(r._id)}">儲存</button><button class="btn sm" data-a="gcancel">取消</button></div></td></tr>`;
       }
-      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td class="l">${esc(r.opp||'')}</td><td>${r.AB??0}</td><td>${r.H??0}</td><td>${r.HR??0}</td><td>${r.RBI??0}</td><td>${r.BB??0}</td><td>${r.SO??0}</td><td class="l">${isCo?`<button class="btn sm" data-a="gedit" data-id="${esc(r._id)}">修改</button>`:''}</td></tr>`;
+      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td class="l">${esc(r.opp||'')}</td><td>${r.AB??0}</td><td>${r.H??0}</td><td>${r.HR??0}</td><td>${r.RBI??0}</td><td>${r.BB??0}</td><td>${r.SO??0}</td><td class="l">${isCo?`<div class="bar"><button class="btn sm" data-a="gedit" data-id="${esc(r._id)}">修改</button><button class="btn sm" data-a="gdel" data-id="${esc(r._id)}">刪除</button></div>`:''}</td></tr>`;
     }).join('');
-    const gDetSec=gSorted.length?`<h3>逐場打擊紀錄</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col" class="l">對手</th><th scope="col">打數</th><th scope="col">安打</th><th scope="col">全壘打</th><th scope="col">打點</th><th scope="col">四死球</th><th scope="col">三振</th><th scope="col" class="l"></th></tr></thead><tbody>${gDetRows}</tbody></table></div>`:'';
+    const gDetSec=gSorted.length?`<h3>逐場打擊紀錄（點「修改」可更改該日數據再按「儲存」，或按「刪除」移除）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col" class="l">對手</th><th scope="col">打數</th><th scope="col">安打</th><th scope="col">全壘打</th><th scope="col">打點</th><th scope="col">四死球</th><th scope="col">三振</th><th scope="col" class="l"></th></tr></thead><tbody>${gDetRows}</tbody></table></div>`:'';
 
     const pill=(v,t,cur,act)=>`<button class="btn pill${cur===v?' on':''}" data-a="${act}" data-v="${v}" aria-pressed="${cur===v}">${t}</button>`;
     let trend='';
@@ -215,15 +217,16 @@ stats:{
         return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l"><input id="ep_n" class="mini" value="${esc(r.player||'')}" style="width:96px"></td><td><input id="ep_d" type="date" class="mini" value="${esc(r.date||'')}"></td><td><select id="ep_res" class="mini"><option value=""${!r.res?' selected':''}>—</option><option value="W"${r.res==='W'?' selected':''}>勝</option><option value="L"${r.res==='L'?' selected':''}>敗</option></select></td><td><input id="ep_ip" type="number" step="0.1" min="0" class="mini" value="${outs2ip(o)}" style="width:70px"></td><td><input id="ep_pit" type="number" min="0" class="mini" value="${r.pitches??0}" style="width:72px"></td><td><input id="ep_er" type="number" min="0" class="mini" value="${r.er??0}" style="width:58px"></td><td><input id="ep_uer" type="number" min="0" class="mini" value="${r.uer??0}" style="width:58px"></td><td><input id="ep_bb" type="number" min="0" class="mini" value="${r.bb??0}" style="width:58px"></td><td><input id="ep_so" type="number" min="0" class="mini" value="${r.so??0}" style="width:58px"></td><td class="d s">儲存後算</td><td class="d s">—</td><td class="d s">—</td><td class="l"><div class="bar"><button class="btn pri sm" data-a="psave" data-id="${esc(r.id)}">儲存</button><button class="btn sm" data-a="pcancel">取消</button></div></td></tr>`;
       }
       const resTxt=r.res==='W'?'勝':r.res==='L'?'敗':'—';
-      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td>${resTxt}</td><td>${outs2ip(o)}</td><td>${r.pitches??0}</td><td>${r.er??0}</td><td>${r.uer??0}</td><td>${r.bb??0}</td><td>${r.so??0}</td><td style="font-weight:700;color:var(--pri)">${calcEra(+r.er||0,o)}</td><td>${calcBb9(+r.bb||0,o)}</td><td>${calcK9(+r.so||0,o)}</td><td class="l">${isCo?`<button class="btn sm" data-a="pedit" data-id="${esc(r.id)}">修改</button>`:''}</td></tr>`;
+      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td>${resTxt}</td><td>${outs2ip(o)}</td><td>${r.pitches??0}</td><td>${r.er??0}</td><td>${r.uer??0}</td><td>${r.bb??0}</td><td>${r.so??0}</td><td style="font-weight:700;color:var(--pri)">${calcEra(+r.er||0,o)}</td><td>${calcBb9(+r.bb||0,o)}</td><td>${calcK9(+r.so||0,o)}</td><td class="l">${isCo?`<div class="bar"><button class="btn sm" data-a="pedit" data-id="${esc(r.id)}">修改</button><button class="btn sm" data-a="pdelrec" data-id="${esc(r.id)}">刪除</button></div>`:''}</td></tr>`;
     }).join('');
     const psec=`${plb}${pChartSec}<section class="card" aria-label="投手數據"><div class="row"><h2>投手數據</h2><div class="bar"><label class="s">起始日期<input id="pfrom" type="date" value="${esc(PF)}"></label><label class="s">結束日期<input id="pto" type="date" value="${esc(PT)}"></label><button class="btn sm" data-a="pclr">清除區間</button></div></div>`+
       `<div class="bar"><input id="pn" placeholder="球員姓名" style="width:115px"><input id="pd" type="date" value="${today()}"><select id="pres" aria-label="勝敗"><option value="">無關勝敗</option><option value="W">勝投 (W)</option><option value="L">敗投 (L)</option></select><label class="s">局數<input id="pip" type="number" step="0.1" min="0" placeholder="5.1" style="width:76px"></label><label class="s">用球數<input id="ppit" type="number" min="0" value="0" style="width:80px"></label><label class="s">責失<input id="per" type="number" min="0" value="0" style="width:64px"></label><label class="s">非責失<input id="puer" type="number" min="0" value="0" style="width:64px"></label><label class="s">四壞<input id="pbb" type="number" min="0" value="0" style="width:64px"></label><label class="s">三振<input id="pso" type="number" min="0" value="0" style="width:64px"></label><span class="pill-note num" id="pera">ERA 0.00</span><button class="btn acc" data-a="padd">新增紀錄</button></div>`+
       (pSum.length?`<h3>區間投手累計與近 7 天體力估算（近 7 天區間：${d7Start} ～ ${refDay}）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">出賽</th><th scope="col">勝-敗</th><th scope="col">總局數</th><th scope="col">近7天用球</th><th scope="col" class="l">體力估算</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th></tr></thead><tbody>${pSumRows}</tbody></table></div>`:'<p class="empty">這個日期區間還沒有投手紀錄。</p>')+
-      (pFiltered.length?`<h3>區間內逐場明細（點「修改」可更改該日數據再按「儲存」）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">勝敗</th><th scope="col">投球局數</th><th scope="col">用球數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th><th scope="col" class="l"></th></tr></thead><tbody>${ptb}</tbody></table></div>`:'')+'</section>';
+      (pFiltered.length?`<h3>區間內逐場明細（點「修改」可更改該日數據再按「儲存」，或按「刪除」移除）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">勝敗</th><th scope="col">投球局數</th><th scope="col">用球數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th><th scope="col" class="l"></th></tr></thead><tbody>${ptb}</tbody></table></div>`:'')+'</section>';
 
     return `<div style="display:flex;flex-direction:column;gap:20px">${lb}${trend}<section class="card" aria-label="打者數據"><div class="row"><h2>打者數據</h2><div class="bar" role="group" aria-label="篩選範圍">${pill('all','整季',SF,'sf')}${pill('last5','最近 5 場',SF,'sf')}</div></div>`+
-      (a.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th>${th}</tr></thead><tbody>${tb}</tbody></table></div><p class="d s">點欄位標題可以改變排序；點球員名字看他的表現趨勢。</p>`:'<p class="empty">還沒有資料，先在下方匯入一份 CSV。</p>')+
+      addBatBar+
+      (a.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th>${th}</tr></thead><tbody>${tb}</tbody></table></div><p class="d s">點欄位標題可以改變排序；點球員名字看他的表現趨勢。</p>`:'<p class="empty">還沒有資料，先在上方新增或於下方匯入一份 CSV。</p>')+
       `${gDetSec}</section>${psec}<section class="card" aria-label="匯入比賽紀錄"><h2>匯入比賽紀錄（CSV）</h2><p class="d s">範本會列出隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><div class="bar"><button class="btn" data-a="template">下載 CSV 範本</button><input type="file" id="f" accept=".csv" aria-label="選擇 CSV 檔"><button class="btn acc" data-a="imp">匯入</button></div></section></div>`}},
 
 lineup:{
@@ -362,6 +365,23 @@ const A={
     const er=+$('#ep_er').value||0,uer=+$('#ep_uer').value||0,bb=+$('#ep_bb').value||0,so=+$('#ep_so').value||0;
     await updateDoc(doc(db,'pitching_stats',d.id),{player,date,res,ip:ipRaw,outs,pitches,er,uer,bb,so,era:calcEra(er,outs)});
     EP_ID=null;log('已儲存修改的投手紀錄');render()},
+  async pdelrec(d){
+    if(P?.role!=='coach')return log('只有教練可以刪除數據');
+    if(!confirm('確定要刪除這筆投手紀錄？'))return;
+    await deleteDoc(doc(db,'pitching_stats',d.id));
+    if(EP_ID===d.id)EP_ID=null;
+    log('已刪除投手紀錄');render()},
+  async gadd(){
+    if(P?.role!=='coach')return log('只有教練可以新增數據');
+    const player=$('#gn').value.trim(),date=$('#gd').value.replace(/\//g,'-'),opp=$('#go').value.trim();
+    if(!player||!date)return log('請填寫球員姓名與日期');
+    const row={
+      player,date,opp,
+      AB:+$('#gab').value||0,H:+$('#gh').value||0,D2:+$('#gd2').value||0,D3:+$('#gd3').value||0,HR:+$('#ghr').value||0,
+      RBI:+$('#grbi').value||0,BB:+$('#gbb').value||0,SO:+$('#gso').value||0,SF:+$('#gsf').value||0
+    };
+    await setDoc(doc(db,'games',[date,opp,player,Date.now()].join('_').replace(/\//g,'-')),row);
+    log('已新增打擊紀錄');render()},
   gedit(d){EG_ID=d.id;paint()},
   gcancel(){EG_ID=null;paint()},
   async gsave(d){
@@ -371,6 +391,12 @@ const A={
     const AB=+$('#eg_ab').value||0,H=+$('#eg_h').value||0,HR=+$('#eg_hr').value||0,RBI=+$('#eg_rbi').value||0,BB=+$('#eg_bb').value||0,SO=+$('#eg_so').value||0;
     await updateDoc(doc(db,'games',d.id),{player,date,opp,AB,H,HR,RBI,BB,SO});
     EG_ID=null;log('已儲存修改的打擊紀錄');render()},
+  async gdel(d){
+    if(P?.role!=='coach')return log('只有教練可以刪除數據');
+    if(!confirm('確定要刪除這筆打擊紀錄？'))return;
+    await deleteDoc(doc(db,'games',d.id));
+    if(EG_ID===d.id)EG_ID=null;
+    log('已刪除打擊紀錄');render()},
   async template(){
     const [us,rp]=await Promise.all([getDocs(collection(db,'users')),getDocs(collection(db,'roster_players'))]);
     const names=new Set([
