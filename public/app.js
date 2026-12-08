@@ -10,6 +10,7 @@ const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const shiftDays=(isoDate,delta)=>{const dt=new Date((isoDate||today())+'T00:00:00');dt.setDate(dt.getDate()+delta);return dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate())};
 const md=d=>(+d.slice(5,7))+'/'+(+d.slice(8,10));
 const wd=d=>'日一二三四五六'[new Date(d+'T00:00').getDay()];
 const hm=t=>pad(t.getHours())+':'+pad(t.getMinutes());
@@ -23,7 +24,7 @@ const PN=Object.fromEntries(POS.map(p=>[p[0],p[1]]));
 const OLD={投:'P',捕:'C',一:'1B',二:'2B',三:'3B',游:'SS',左:'LF',中:'CF',右:'RF',DH:'DH'};
 let U,P,tab='checkin',mode='login',busy=0,LD=today(),C=null,RT=0,EDIT=null;
 let SF='all',SK='ops',SD=-1,TR=null,TM='avg';
-let PF='',PT='';
+let PF='',PT='',PTARGET='';
 let EP_ID=null,EG_ID=null;
 
 function log(m){const l=$('#log'),d=document.createElement('div');d.textContent=m;l.append(d);while(l.children.length>3)l.firstChild.remove();setTimeout(()=>d.remove(),4500)}
@@ -38,23 +39,33 @@ const calcPer9=(n,o)=>o<=0?(n>0?'∞':'0.00'):((n*27)/o).toFixed(2);
 const calcEra=(er,o)=>calcPer9(er,o);
 const calcBb9=(bb,o)=>calcPer9(bb,o);
 const calcK9=(so,o)=>calcPer9(so,o);
+function calcStamina(pitches7d){
+  const cap=120;
+  const pct=Math.max(0,Math.min(100,Math.round(100-(pitches7d/cap)*100)));
+  let status='充沛（可正常出賽）',warn=false;
+  if(pct<25){status='高疲勞（建議休息）';warn=true}
+  else if(pct<50){status='偏疲勞（控制用球）';warn=true}
+  else if(pct<80){status='尚可（短局數／後援留意）'}
+  return {pct,status,warn};
+}
 async function upd(id,v,m){await updateDoc(doc(db,'users',id),v);if(id===U?.uid)Object.assign(P,v);log(m);render()}
 const gkey=r=>nd(r.date)+'|'+r.opp;
 
 /* ---------- 球場圖 ---------- */
 const FIELD=`<svg viewBox="0 0 480 450" aria-hidden="true"><path d="M240 440 L18 218 A314 314 0 0 1 462 218 Z" fill="#3E8E5A"/><path d="M240 440 L120 320 A170 170 0 0 1 360 320 Z" fill="#C9935E"/><polygon points="240,410 315,335 240,260 165,335" fill="#3E8E5A"/><line x1="240" y1="440" x2="18" y2="218" stroke="#fff" stroke-width="2"/><line x1="240" y1="440" x2="462" y2="218" stroke="#fff" stroke-width="2"/><circle cx="240" cy="335" r="16" fill="#C9935E"/>${[[240,410],[315,335],[240,260],[165,335]].map(([x,y])=>`<rect x="${x-6}" y="${y-6}" width="12" height="12" fill="#fff" transform="rotate(45 ${x} ${y})"/>`).join('')}</svg>`;
 
-/* ---------- 趨勢圖 ---------- */
-function trendSvg(pts,name,lab){
-  if(pts.length<2)return '<p class="empty">至少要有兩場比賽才畫得出趨勢。</p>';
-  const W=400,H=200,l=44,r=20,t=24,b=30,vs=pts.map(p=>p.v);
+/* ---------- 趨勢圖（打者表現與投手用球數折線圖） ---------- */
+function trendSvg(pts,name,lab,fmtVal=f3){
+  if(pts.length<2)return '<p class="empty">至少要有兩筆紀錄才畫得出折線圖。</p>';
+  const W=420,H=210,l=46,r=22,t=26,b=30,vs=pts.map(p=>p.v);
   let lo=Math.min(...vs),hi=Math.max(...vs);
-  if(hi-lo<.06){const m=(hi+lo)/2;lo=m-.03;hi=m+.03}
-  lo=Math.max(0,lo-.02);hi+=.02;
+  if(hi===lo){lo=Math.max(0,lo-10);hi=hi+10}
+  else{const padV=(hi-lo)*0.15;lo=Math.max(0,lo-padV);hi=hi+padV}
   const X=i=>l+(W-l-r)*i/(pts.length-1),Y=v=>t+(H-t-b)*(1-(v-lo)/(hi-lo));
-  const grid=[lo,(lo+hi)/2,hi].map(v=>`<line x1="${l}" y1="${Y(v)}" x2="${W-r}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${Y(v)+4}" font-size="11" fill="var(--dim)" text-anchor="end">${f3(v)}</text>`).join('');
+  const grid=[lo,(lo+hi)/2,hi].map(v=>`<line x1="${l}" y1="${Y(v)}" x2="${W-r}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${Y(v)+4}" font-size="11" fill="var(--dim)" text-anchor="end">${fmtVal(v)}</text>`).join('');
+  const dots=pts.map((p,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${i===pts.length-1?5:3.5}" fill="${i===pts.length-1?'var(--acc)':'var(--pri)'}"/>`).join('');
   const n=pts.length-1,last=pts[n];
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(name)}的${lab}從第 1 場的 ${f3(pts[0].v)} 變化到第 ${n+1} 場的 ${f3(last.v)}">${grid}<polyline fill="none" stroke="var(--pri)" stroke-width="3" stroke-linejoin="round" points="${pts.map((p,i)=>X(i).toFixed(1)+','+Y(p.v).toFixed(1)).join(' ')}"/><circle cx="${X(n)}" cy="${Y(last.v)}" r="5" fill="var(--acc)"/><text x="${X(n)}" y="${Y(last.v)-10}" font-size="12" font-weight="700" fill="var(--fg)" text-anchor="end">${f3(last.v)}</text><text x="${l}" y="${H-8}" font-size="11" fill="var(--dim)">${md(pts[0].d)}</text><text x="${W-r}" y="${H-8}" font-size="11" fill="var(--dim)" text-anchor="end">${md(last.d)}</text></svg>`}
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(name)}的${lab}從第 1 筆的 ${fmtVal(pts[0].v)} 變化到第 ${n+1} 筆的 ${fmtVal(last.v)}">${grid}<polyline fill="none" stroke="var(--pri)" stroke-width="3" stroke-linejoin="round" points="${pts.map((p,i)=>X(i).toFixed(1)+','+Y(p.v).toFixed(1)).join(' ')}"/>${dots}<text x="${X(n)}" y="${Y(last.v)-10}" font-size="12" font-weight="700" fill="var(--fg)" text-anchor="end">${fmtVal(last.v)}</text><text x="${l}" y="${H-8}" font-size="11" fill="var(--dim)">${md(pts[0].d)}</text><text x="${W-r}" y="${H-8}" font-size="11" fill="var(--dim)" text-anchor="end">${md(last.d)}</text></svg>`}
 
 /* ---------- 陣容操作 ---------- */
 const who=id=>C.pl.find(p=>p.id===id);
@@ -156,6 +167,8 @@ stats:{
       let acc=[];const pts=Object.keys(by).sort().map(k=>{acc=acc.concat(by[k]);const s=agg(acc)[0];return{d:k.split('|')[0],v:TM==='ops'?s.ops:s.avg}});
       trend=`<section class="card" aria-label="表現趨勢" style="max-width:640px"><div class="row"><h2>表現趨勢：${num[TR]?'#'+esc(num[TR])+' ':''}${esc(TR)}</h2><button class="btn sm" data-a="tr" data-v="">關閉</button></div><p class="d s">${TM==='ops'?'OPS':'打擊率'}，逐場累計（整季）</p>${trendSvg(pts,TR,TM==='ops'?'OPS':'打擊率')}<div class="bar">${pill('avg','打擊率',TM,'tm')}${pill('ops','OPS',TM,'tm')}</div></section>`}
 
+    const refDay=PT||today();
+    const d7Start=shiftDays(refDay,-6);
     const pFiltered=pitch.filter(r=>{
       const d=String(r.date||'');
       if(PF&&d<PF)return false;
@@ -166,8 +179,11 @@ stats:{
     pFiltered.forEach(r=>{
       const name=r.player||'';
       if(!name)return;
+      const d=String(r.date||'');
       const o=r.outs??ip2outs(r.ip);
-      const cur=pMap[name]??={player:name,g:0,w:0,l:0,outs:0,er:0,uer:0,bb:0,so:0};
+      const pit=+r.pitches||0;
+      const in7d=d>=d7Start&&d<=refDay;
+      const cur=pMap[name]??={player:name,g:0,w:0,l:0,outs:0,er:0,uer:0,bb:0,so:0,pitches:0,pitches7d:0};
       cur.g+=1;
       if(r.res==='W')cur.w+=1;
       if(r.res==='L')cur.l+=1;
@@ -176,24 +192,35 @@ stats:{
       cur.uer+=+r.uer||0;
       cur.bb+=+r.bb||0;
       cur.so+=+r.so||0;
+      cur.pitches+=pit;
+      if(in7d)cur.pitches7d+=pit;
     });
-    const pSum=Object.values(pMap).map(p=>({...p,eraVal:p.outs>0?(p.er*27)/p.outs:999})).sort((a,b)=>a.eraVal-b.eraVal||zh(a.player,b.player));
+
+    const allPitchers=[...new Set([...Object.keys(pMap),...pitch.map(r=>r.player).filter(Boolean)])].sort(zh);
+    const chartPitcher=PTARGET&&allPitchers.includes(PTARGET)?PTARGET:(allPitchers[0]||'');
+    const pChron=[...pitch].filter(r=>r.player===chartPitcher).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    const pPts=pChron.map(r=>({d:String(r.date||''),v:+r.pitches||0}));
+    const cur7dPit=pMap[chartPitcher]?.pitches7d??0;
+    const curSt=calcStamina(cur7dPit);
+    const pChartSec=chartPitcher?`<section class="card" aria-label="投手用球數折線圖" style="max-width:680px"><div class="row"><h2>用球數折線圖：${num[chartPitcher]?'#'+esc(num[chartPitcher])+' ':''}${esc(chartPitcher)}</h2><select id="ptarget" aria-label="選擇投手">${allPitchers.map(n=>`<option value="${esc(n)}"${n===chartPitcher?' selected':''}>${esc(n)}${num[n]?' #'+esc(num[n]):''}</option>`).join('')}</select></div><p class="d s">逐場用球數折線圖（近 7 天累計：${cur7dPit} 球，體力估算 ${curSt.pct}%・${esc(curSt.status)}）</p>${trendSvg(pPts,chartPitcher,'用球數',v=>`${Math.round(v)}球`)}</section>`:'';
+
+    const pSum=Object.values(pMap).map(p=>({...p,eraVal:p.outs>0?(p.er*27)/p.outs:999,st:calcStamina(p.pitches7d)})).sort((a,b)=>a.eraVal-b.eraVal||zh(a.player,b.player));
     const pTopDesc=(k,ok)=>{const t=pSum.filter(ok).sort((x,y)=>y[k]-x[k]||zh(x.player,y.player)).slice(0,3);return t.length?t.map((p,i)=>`<div><span>${i+1}. ${nm(p)}</span><strong class="num">${p[k]}</strong></div>`).join(''):'<p class="d s">還沒有資料</p>'};
     const pTopEra=()=>{const t=pSum.filter(p=>p.outs>0).sort((x,y)=>x.eraVal-y.eraVal||zh(x.player,y.player)).slice(0,3);return t.length?t.map((p,i)=>`<div><span>${i+1}. ${nm(p)}</span><strong class="num">${calcEra(p.er,p.outs)}</strong></div>`).join(''):'<p class="d s">還沒有資料</p>'};
     const plb=`<section class="lb" aria-label="投手排行榜"><div class="card"><h2>勝投王</h2>${pTopDesc('w',p=>p.w>0)}</div><div class="card"><h2>三振王</h2>${pTopDesc('so',p=>p.so>0)}</div><div class="card"><h2>自責分率排行</h2>${pTopEra()}</div></section>`;
-    const pSumRows=pSum.map(p=>`<tr><td class="l d">${num[p.player]?'#'+esc(num[p.player]):''}</td><td class="l">${esc(p.player)}</td><td>${p.g}</td><td>${p.w}-${p.l}</td><td>${outs2ip(p.outs)}</td><td>${p.er}</td><td>${p.uer}</td><td>${p.bb}</td><td>${p.so}</td><td style="font-weight:700;color:var(--pri)">${calcEra(p.er,p.outs)}</td><td>${calcBb9(p.bb,p.outs)}</td><td>${calcK9(p.so,p.outs)}</td></tr>`).join('');
+    const pSumRows=pSum.map(p=>`<tr><td class="l d">${num[p.player]?'#'+esc(num[p.player]):''}</td><td class="l"><button class="lk" data-a="ptpick" data-v="${esc(p.player)}">${esc(p.player)}</button></td><td>${p.g}</td><td>${p.w}-${p.l}</td><td>${outs2ip(p.outs)}</td><td style="font-weight:700">${p.pitches7d}</td><td><span class="tag${p.st.warn?' w':''}">${p.st.pct}%・${esc(p.st.status)}</span></td><td>${p.er}</td><td>${p.uer}</td><td>${p.bb}</td><td>${p.so}</td><td style="font-weight:700;color:var(--pri)">${calcEra(p.er,p.outs)}</td><td>${calcBb9(p.bb,p.outs)}</td><td>${calcK9(p.so,p.outs)}</td></tr>`).join('');
     const ptb=pFiltered.map(r=>{
       const o=r.outs??ip2outs(r.ip);
       if(isCo&&EP_ID===r.id){
-        return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l"><input id="ep_n" class="mini" value="${esc(r.player||'')}" style="width:100px"></td><td><input id="ep_d" type="date" class="mini" value="${esc(r.date||'')}"></td><td><select id="ep_res" class="mini"><option value=""${!r.res?' selected':''}>—</option><option value="W"${r.res==='W'?' selected':''}>勝</option><option value="L"${r.res==='L'?' selected':''}>敗</option></select></td><td><input id="ep_ip" type="number" step="0.1" min="0" class="mini" value="${outs2ip(o)}" style="width:72px"></td><td><input id="ep_er" type="number" min="0" class="mini" value="${r.er??0}" style="width:60px"></td><td><input id="ep_uer" type="number" min="0" class="mini" value="${r.uer??0}" style="width:60px"></td><td><input id="ep_bb" type="number" min="0" class="mini" value="${r.bb??0}" style="width:60px"></td><td><input id="ep_so" type="number" min="0" class="mini" value="${r.so??0}" style="width:60px"></td><td class="d s">儲存後算</td><td class="d s">—</td><td class="d s">—</td><td class="l"><div class="bar"><button class="btn pri sm" data-a="psave" data-id="${esc(r.id)}">儲存</button><button class="btn sm" data-a="pcancel">取消</button></div></td></tr>`;
+        return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l"><input id="ep_n" class="mini" value="${esc(r.player||'')}" style="width:96px"></td><td><input id="ep_d" type="date" class="mini" value="${esc(r.date||'')}"></td><td><select id="ep_res" class="mini"><option value=""${!r.res?' selected':''}>—</option><option value="W"${r.res==='W'?' selected':''}>勝</option><option value="L"${r.res==='L'?' selected':''}>敗</option></select></td><td><input id="ep_ip" type="number" step="0.1" min="0" class="mini" value="${outs2ip(o)}" style="width:70px"></td><td><input id="ep_pit" type="number" min="0" class="mini" value="${r.pitches??0}" style="width:72px"></td><td><input id="ep_er" type="number" min="0" class="mini" value="${r.er??0}" style="width:58px"></td><td><input id="ep_uer" type="number" min="0" class="mini" value="${r.uer??0}" style="width:58px"></td><td><input id="ep_bb" type="number" min="0" class="mini" value="${r.bb??0}" style="width:58px"></td><td><input id="ep_so" type="number" min="0" class="mini" value="${r.so??0}" style="width:58px"></td><td class="d s">儲存後算</td><td class="d s">—</td><td class="d s">—</td><td class="l"><div class="bar"><button class="btn pri sm" data-a="psave" data-id="${esc(r.id)}">儲存</button><button class="btn sm" data-a="pcancel">取消</button></div></td></tr>`;
       }
       const resTxt=r.res==='W'?'勝':r.res==='L'?'敗':'—';
-      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td>${resTxt}</td><td>${outs2ip(o)}</td><td>${r.er??0}</td><td>${r.uer??0}</td><td>${r.bb??0}</td><td>${r.so??0}</td><td style="font-weight:700;color:var(--pri)">${calcEra(+r.er||0,o)}</td><td>${calcBb9(+r.bb||0,o)}</td><td>${calcK9(+r.so||0,o)}</td><td class="l">${isCo?`<button class="btn sm" data-a="pedit" data-id="${esc(r.id)}">修改</button>`:''}</td></tr>`;
+      return `<tr><td class="l d">${num[r.player]?'#'+esc(num[r.player]):''}</td><td class="l">${esc(r.player)}</td><td>${esc(r.date||'')}</td><td>${resTxt}</td><td>${outs2ip(o)}</td><td>${r.pitches??0}</td><td>${r.er??0}</td><td>${r.uer??0}</td><td>${r.bb??0}</td><td>${r.so??0}</td><td style="font-weight:700;color:var(--pri)">${calcEra(+r.er||0,o)}</td><td>${calcBb9(+r.bb||0,o)}</td><td>${calcK9(+r.so||0,o)}</td><td class="l">${isCo?`<button class="btn sm" data-a="pedit" data-id="${esc(r.id)}">修改</button>`:''}</td></tr>`;
     }).join('');
-    const psec=`${plb}<section class="card" aria-label="投手數據"><div class="row"><h2>投手數據</h2><div class="bar"><label class="s">起始日期<input id="pfrom" type="date" value="${esc(PF)}"></label><label class="s">結束日期<input id="pto" type="date" value="${esc(PT)}"></label><button class="btn sm" data-a="pclr">清除區間</button></div></div>`+
-      `<div class="bar"><input id="pn" placeholder="球員姓名" style="width:120px"><input id="pd" type="date" value="${today()}"><select id="pres" aria-label="勝敗"><option value="">無關勝敗</option><option value="W">勝投 (W)</option><option value="L">敗投 (L)</option></select><label class="s">局數<input id="pip" type="number" step="0.1" min="0" placeholder="5.1" style="width:80px"></label><label class="s">責失<input id="per" type="number" min="0" value="0" style="width:68px"></label><label class="s">非責失<input id="puer" type="number" min="0" value="0" style="width:68px"></label><label class="s">四壞<input id="pbb" type="number" min="0" value="0" style="width:68px"></label><label class="s">三振<input id="pso" type="number" min="0" value="0" style="width:68px"></label><span class="pill-note num" id="pera">ERA 0.00</span><button class="btn acc" data-a="padd">新增紀錄</button></div>`+
-      (pSum.length?`<h3>區間投手累計（${PF||'最早'} ～ ${PT||'最新'}）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">出賽</th><th scope="col">勝-敗</th><th scope="col">總局數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th></tr></thead><tbody>${pSumRows}</tbody></table></div>`:'<p class="empty">這個日期區間還沒有投手紀錄。</p>')+
-      (pFiltered.length?`<h3>區間內逐場明細（點「修改」可更改該日數據再按「儲存」）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">勝敗</th><th scope="col">投球局數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th><th scope="col" class="l"></th></tr></thead><tbody>${ptb}</tbody></table></div>`:'')+'</section>';
+    const psec=`${plb}${pChartSec}<section class="card" aria-label="投手數據"><div class="row"><h2>投手數據</h2><div class="bar"><label class="s">起始日期<input id="pfrom" type="date" value="${esc(PF)}"></label><label class="s">結束日期<input id="pto" type="date" value="${esc(PT)}"></label><button class="btn sm" data-a="pclr">清除區間</button></div></div>`+
+      `<div class="bar"><input id="pn" placeholder="球員姓名" style="width:115px"><input id="pd" type="date" value="${today()}"><select id="pres" aria-label="勝敗"><option value="">無關勝敗</option><option value="W">勝投 (W)</option><option value="L">敗投 (L)</option></select><label class="s">局數<input id="pip" type="number" step="0.1" min="0" placeholder="5.1" style="width:76px"></label><label class="s">用球數<input id="ppit" type="number" min="0" value="0" style="width:80px"></label><label class="s">責失<input id="per" type="number" min="0" value="0" style="width:64px"></label><label class="s">非責失<input id="puer" type="number" min="0" value="0" style="width:64px"></label><label class="s">四壞<input id="pbb" type="number" min="0" value="0" style="width:64px"></label><label class="s">三振<input id="pso" type="number" min="0" value="0" style="width:64px"></label><span class="pill-note num" id="pera">ERA 0.00</span><button class="btn acc" data-a="padd">新增紀錄</button></div>`+
+      (pSum.length?`<h3>區間投手累計與近 7 天體力估算（近 7 天區間：${d7Start} ～ ${refDay}）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">出賽</th><th scope="col">勝-敗</th><th scope="col">總局數</th><th scope="col">近7天用球</th><th scope="col" class="l">體力估算</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th></tr></thead><tbody>${pSumRows}</tbody></table></div>`:'<p class="empty">這個日期區間還沒有投手紀錄。</p>')+
+      (pFiltered.length?`<h3>區間內逐場明細（點「修改」可更改該日數據再按「儲存」）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">勝敗</th><th scope="col">投球局數</th><th scope="col">用球數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th><th scope="col" class="l"></th></tr></thead><tbody>${ptb}</tbody></table></div>`:'')+'</section>';
 
     return `<div style="display:flex;flex-direction:column;gap:20px">${lb}${trend}<section class="card" aria-label="打者數據"><div class="row"><h2>打者數據</h2><div class="bar" role="group" aria-label="篩選範圍">${pill('all','整季',SF,'sf')}${pill('last5','最近 5 場',SF,'sf')}</div></div>`+
       (a.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th>${th}</tr></thead><tbody>${tb}</tbody></table></div><p class="d s">點欄位標題可以改變排序；點球員名字看他的表現趨勢。</p>`:'<p class="empty">還沒有資料，先在下方匯入一份 CSV。</p>')+
@@ -315,12 +342,14 @@ const A={
     await deleteDoc(doc(db,'roster_players',d.id));
     log('已減少球員');render()},
   pclr(){PF='';PT='';paint()},
+  ptpick(d){PTARGET=d.v||'';paint();$('[aria-label="投手用球數折線圖"]')?.scrollIntoView({behavior:'smooth',block:'nearest'})},
   async padd(){
     const player=$('#pn').value.trim(),date=$('#pd').value,res=$('#pres').value;
     if(!player||!date)return log('請填寫球員姓名與日期');
     const ipRaw=parseFloat($('#pip').value)||0,outs=ip2outs(ipRaw);
+    const pitches=+$('#ppit').value||0;
     const er=+$('#per').value||0,uer=+$('#puer').value||0,bb=+$('#pbb').value||0,so=+$('#pso').value||0;
-    await setDoc(doc(db,'pitching_stats',[date,player,Date.now()].join('_')),{player,date,res,ip:ipRaw,outs,er,uer,bb,so,era:calcEra(er,outs),ts:serverTimestamp()});
+    await setDoc(doc(db,'pitching_stats',[date,player,Date.now()].join('_')),{player,date,res,ip:ipRaw,outs,pitches,er,uer,bb,so,era:calcEra(er,outs),ts:serverTimestamp()});
     log('已新增投手紀錄');render()},
   pedit(d){EP_ID=d.id;paint()},
   pcancel(){EP_ID=null;paint()},
@@ -329,8 +358,9 @@ const A={
     const player=$('#ep_n').value.trim(),date=$('#ep_d').value,res=$('#ep_res').value;
     if(!player||!date)return log('請填寫球員姓名與日期');
     const ipRaw=parseFloat($('#ep_ip').value)||0,outs=ip2outs(ipRaw);
+    const pitches=+$('#ep_pit').value||0;
     const er=+$('#ep_er').value||0,uer=+$('#ep_uer').value||0,bb=+$('#ep_bb').value||0,so=+$('#ep_so').value||0;
-    await updateDoc(doc(db,'pitching_stats',d.id),{player,date,res,ip:ipRaw,outs,er,uer,bb,so,era:calcEra(er,outs)});
+    await updateDoc(doc(db,'pitching_stats',d.id),{player,date,res,ip:ipRaw,outs,pitches,er,uer,bb,so,era:calcEra(er,outs)});
     EP_ID=null;log('已儲存修改的投手紀錄');render()},
   gedit(d){EG_ID=d.id;paint()},
   gcancel(){EG_ID=null;paint()},
@@ -409,6 +439,7 @@ document.addEventListener('change',e=>{
   if(e.target.id==='ld'&&e.target.value){LD=e.target.value;render()}
   if(e.target.id==='pfrom'){PF=e.target.value;paint()}
   if(e.target.id==='pto'){PT=e.target.value;paint()}
+  if(e.target.id==='ptarget'){PTARGET=e.target.value;paint()}
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='op'&&C)C.opp=e.target.value;
