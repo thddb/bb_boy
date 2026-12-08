@@ -18,3 +18,19 @@ jobs:
           channelId: live
           projectId: ccu-baseball-team
           target: ccu-baseball-team
+
+  deploy_firestore_rules:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_CCU_BASEBALL_TEAM }}'
+          project_id: ccu-baseball-team
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Deploy Firestore rules
+        run: npx --yes firebase-tools deploy --only firestore:rules --project ccu-baseball-team --non-interactive
