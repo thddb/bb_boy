@@ -31,9 +31,13 @@ flowchart LR
 
 > 待補充（前端、後端、資料庫、部署平台）
 
+Firestore 權限規則維護於 `firestore.rules`，合併到 `main` 時會與網站一同部署。
+
 ## 📁 專案結構
 
 > 待補充
+
+- `firestore.rules`：Firestore 使用者、出席、名單、比賽及投手數據存取規則
 
 ## 🗺️ 開發進度
 

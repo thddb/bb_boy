@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function hasProfile() {
+      return request.auth != null &&
+        exists(/databases/$(db)/documents/users/$(request.auth.uid));
+    }
+    function prof() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
+    }
+    function active() { return hasProfile() && prof().status == 'active'; }
+    function coach()  { return active() && prof().role == 'coach'; }
+
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || coach());
+      allow create: if request.auth.uid == uid
+        && request.resource.data.role == 'player'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['name','email','role','status','wantCoach','created']);
+      allow update: if coach() && request.auth.uid != uid
+        || (request.auth.uid == uid
+          && (!('status' in resource.data)
+              || resource.data.status == null
+              || resource.data.status == '')
+          && request.resource.data.role == resource.data.role
+          && ((resource.data.role == 'coach'
+                && request.resource.data.status == 'active')
+              || (resource.data.role == 'player'
+                && request.resource.data.status == 'pending'))
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['name','email','role','status','wantCoach','created']));
+      allow delete: if coach() && request.auth.uid != uid;
+    }
+
+    match /attendance/{id} {
+      allow read: if request.auth != null &&
+        (coach() || id.split('_')[1] == request.auth.uid);
+      allow create: if active()
+        && request.resource.data.uid == request.auth.uid
+        && id == request.resource.data.date + '_' + request.auth.uid;
+      allow delete: if coach();
+    }
+
+    match /games/{id} {
+      allow read, write: if coach();
+    }
+    match /lineups/{id} {
+      allow read, write: if coach();
+    }
+    match /roster_players/{id} {
+      allow read, write: if coach();
+    }
+    match /pitching_stats/{id} {
+      allow read, write: if coach();
+    }
+  }
+}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>棒球隊系統</title>
+<title>中正大學棒球隊</title>
 <script>
 try{var t=localStorage.getItem('th')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}
 </script>
@@ -33,6 +33,9 @@ button{font:inherit;cursor:pointer}
 .btn.pri{background:var(--pri);color:var(--on-pri)}
 .btn.acc{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:700}
 .btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.social-icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;text-decoration:none}
+.social-icon:hover{opacity:.82;transform:translateY(-1px)}
+.social-icon img{display:block;width:100%;height:100%;object-fit:contain;border-radius:8px}
 .btn.pill{min-height:40px;border-radius:999px;font-size:14px}
 .btn.pill.on{background:var(--pri);color:var(--on-pri)}
 .btn:disabled{opacity:.4;cursor:default}
@@ -97,7 +100,7 @@ td.ed{background:var(--soft);text-align:left;white-space:normal}
 </head>
 <body>
 <div id="app">
-<header><div class="brand"><h1 id="ttl">棒球隊</h1><nav id="nav" aria-label="主選單"></nav></div><div class="bar" id="tools"></div></header>
+<header><div class="brand"><h1 id="ttl">中正大學棒球隊</h1><nav id="nav" aria-label="主選單"></nav></div><div class="bar" id="tools"></div></header>
 <main id="main"></main>
 </div>
 <div id="log" role="status" aria-live="polite"></div>
@@ -352,7 +355,8 @@ function authView(){
   `<h2>${r?'註冊新帳號':'登入'}</h2><label style="display:flex;flex-direction:column;align-items:stretch;gap:4px">Email<input id="em" type="email" autocomplete="email"></label><label style="display:flex;flex-direction:column;align-items:stretch;gap:4px">密碼<input id="pw" type="password" placeholder="至少 6 碼" autocomplete="${r?'new-password':'current-password'}"></label>`+
   (r?`<label style="display:flex;flex-direction:column;align-items:stretch;gap:4px">姓名<input id="nm"></label><label style="display:flex;flex-direction:column;align-items:stretch;gap:4px">身分<select id="wc"><option value="0">我是球員</option><option value="1">我是教練（需現任教練授權）</option></select></label>`:'')+
   `<button class="btn pri big" data-a="${r?'reg':'login'}">${r?'註冊':'登入'}</button><div class="bar"><button class="btn sm" data-a="mode" data-v="${r?'login':'reg'}">${r?'回到登入':'沒有帳號？註冊'}</button>`+
-  (r?'':'<button class="btn sm" data-a="reset">忘記密碼？寄送重設連結</button>')+'</div></section>'}
+  (r?'':'<button class="btn sm" data-a="reset">忘記密碼？寄送重設連結</button>')+
+  '</div><h2 class="d">追蹤中正大學棒球隊</h2><div class="bar" aria-label="社群連結"><a class="social-icon" href="https://www.instagram.com/ccu.baseball/" target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram"><img src="/assets/instagram.png?v=2" alt=""></a><a class="social-icon" href="https://www.facebook.com/ccubaseball/?locale=zh_TW" target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook"><img src="/assets/facebook.png" alt=""></a></div></section>'}
 
 function shell(){
   const ok=P?.status==='active',co=ok&&P.role==='coach';
@@ -451,7 +455,10 @@ const A={
       ...rp.docs.map(x=>x.data()).filter(p=>p.name).map(p=>p.name)
     ]);
     const headers='日期,對手,球員,打數,安打,二壘安打,三壘安打,全壘打,打點,四死球,三振,高飛犧牲打';
-    const cell=value=>{const text=String(value??'');return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text};
+    const cell=value=>{
+      let text=String(value??'');
+      if(/^[\t\r\n]/.test(text)||/^[\s\u0000-\u001f]*[=+\-@]/.test(text))text="'"+text;
+      return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text};
     const rows=[headers,...[...names].sort(zh).map(name=>['','',name,'','','','','','','','',''].map(cell).join(','))];
     download(new Blob(['﻿'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),'比賽紀錄範本.csv')},
   async imp(){
@@ -522,7 +529,18 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='pw'|
 onAuthStateChanged(auth,async u=>{
   if(busy)return;
   U=u;P=null;C=null;
-  if(u){try{const s=await getDoc(doc(db,'users',u.uid));P=s.exists()?s.data():null}catch(x){log(msg(x))}}
+  if(u){try{
+    const ref=doc(db,'users',u.uid),s=await getDoc(ref);
+    if(s.exists()){
+      const profile=s.data();
+      if(!profile.status){
+        const role=profile.role==='coach'?'coach':'player';
+        const migrated={name:profile.name||u.displayName||'',email:profile.email||u.email||'',role,status:role==='coach'?'active':'pending',wantCoach:profile.wantCoach||false,created:serverTimestamp()};
+        await setDoc(ref,migrated,{merge:true});
+        P={...profile,...migrated};
+      }else P=profile;
+    }
+  }catch(x){log(msg(x))}}
   render()});
 render();
 </script>
