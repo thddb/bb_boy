@@ -163,10 +163,11 @@ roster:{
 
 live:{
   async load(){
-    const [us,rp]=await Promise.all([getDocs(collection(db,'users')),getDocs(collection(db,'roster_players'))]);
+    const safeGet=async colName=>{try{return await getDocs(collection(db,colName))}catch{return null}};
+    const [us,rp]=await Promise.all([safeGet('users'),safeGet('roster_players')]);
     const names=[...new Set([
-      ...us.docs.map(x=>x.data()).filter(u=>u.status==='active'&&u.name).map(u=>u.name),
-      ...rp.docs.map(x=>x.data()).filter(p=>p.name).map(p=>p.name)
+      ...(us?.docs||[]).map(x=>x.data()).filter(u=>u.status==='active'&&u.name).map(u=>u.name),
+      ...(rp?.docs||[]).map(x=>x.data()).filter(p=>p.name).map(p=>p.name)
     ])].sort(zh);
     if(!LIVE)LIVE=loadLiveDraft()||newLiveState(names);
     if(!Array.isArray(LIVE.starters))LIVE.starters=[];
@@ -342,13 +343,21 @@ ${sumPreview}
 
 stats:{
   async load(){
-    const [g,us,ps,rp,fs,gs]=await Promise.all([loadGames(),getDocs(collection(db,'users')),getDocs(collection(db,'pitching_stats')),getDocs(collection(db,'roster_players')),getDocs(collection(db,'fielding_stats')),getDocs(collection(db,'game_summaries'))]);
-    const pitch=ps.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-    const field=fs.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-    const gameSummaries=gs.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const safeGet=async colName=>{try{return await getDocs(collection(db,colName))}catch{return null}};
+    const [g,us,ps,rp,fs,gs]=await Promise.all([
+      loadGames().catch(()=>[]),
+      safeGet('users'),
+      safeGet('pitching_stats'),
+      safeGet('roster_players'),
+      safeGet('fielding_stats'),
+      safeGet('game_summaries')
+    ]);
+    const pitch=(ps?.docs||[]).map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const field=(fs?.docs||[]).map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const gameSummaries=(gs?.docs||[]).map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     const num=Object.fromEntries([
-      ...rp.docs.map(x=>x.data()).filter(p=>p.name).map(p=>[p.name,p.num||'']),
-      ...us.docs.map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||''])
+      ...(rp?.docs||[]).map(x=>x.data()).filter(p=>p.name).map(p=>[p.name,p.num||'']),
+      ...(us?.docs||[]).map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||''])
     ]);
     return {g,pitch,field,gameSummaries,num}},
   html({g,pitch,field,gameSummaries,num}){
