@@ -24,7 +24,7 @@ const PN=Object.fromEntries(POS.map(p=>[p[0],p[1]]));
 const OLD={投:'P',捕:'C',一:'1B',二:'2B',三:'3B',游:'SS',左:'LF',中:'CF',右:'RF',DH:'DH'};
 let U,P,tab='checkin',mode='login',busy=0,LD=today(),C=null,RT=0,EDIT=null;
 let SF='all',SK='ops',SD=-1,TR=null,TM='avg';
-let PF='',PT='',PTARGET='';
+let PF='',PT='',PTARGET='',GAME_VIEW=null;
 let EP_ID=null,EG_ID=null,EF_ID=null;
 let LIVE=null;
 
@@ -33,7 +33,7 @@ function msg(x){return({'auth/email-already-in-use':'這個 Email 已經註冊�
 
 function csv(t){return t.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim()).map(l=>{const o=[];let c='',q=0;for(let i=0;i<l.length;i++){const ch=l[i];if(ch=='"'&&q&&l[i+1]=='"'){c+='"';i++}else if(ch=='"')q=!q;else if(ch==','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o.map(s=>s.trim())})}
 async function loadGames(){return (await getDocs(collection(db,'games'))).docs.map(x=>({_id:x.id,...x.data()}))}
-function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};p.g.add(r.date+r.opp);['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>{const tb=p.H+p.D2+2*p.D3+3*p.HR,ob=p.AB+p.BB+p.SF,obp=ob?(p.H+p.BB)/ob:0,slg=p.AB?tb/p.AB:0;return{...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp,slg,ops:obp+slg}})}
+function agg(rows){const m={};rows.forEach(r=>{const p=m[r.player]??={player:r.player,g:new Set(),AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};p.g.add(r.gameId||(r.date+r.opp));['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>p[k]+=+r[k]||0)});return Object.values(m).map(p=>{const tb=p.H+p.D2+2*p.D3+3*p.HR,ob=p.AB+p.BB+p.SF,obp=ob?(p.H+p.BB)/ob:0,slg=p.AB?tb/p.AB:0;return{...p,G:p.g.size,avg:p.AB?p.H/p.AB:0,obp,slg,ops:obp+slg}})}
 const ip2outs=v=>{const n=parseFloat(v)||0,w=Math.floor(n),f=Math.round((n-w)*10);return w*3+(f===1?1:f===2?2:0)};
 const outs2ip=o=>`${Math.floor(o/3)}.${o%3}`;
 const calcPer9=(n,o)=>o<=0?(n>0?'∞':'0.00'):((n*27)/o).toFixed(2);
@@ -50,18 +50,38 @@ function calcStamina(pitches7d){
   return {pct,status,warn};
 }
 async function upd(id,v,m){await updateDoc(doc(db,'users',id),v);if(id===U?.uid)Object.assign(P,v);log(m);render()}
-const gkey=r=>nd(r.date)+'|'+r.opp;
+const gkey=r=>r.gameId||(nd(r.date)+'|'+r.opp);
 
 function newLiveState(players=[]){
   return {
     date:today(),opp:'',curInn:1,
-    innings:[{inn:1,batLogs:[],pit:{pitcher:players[0]||'',strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''},fldLogs:[]}],
+    starters:[],
+    innings:[{inn:1,subs:[],batLogs:[],oppLogs:[],oppRuns:0,pit:{pitcher:players[0]||'',strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''},fldLogs:[]}],
     curBat:{player:players[0]||'',pitches:[],rbi:0},
     curFld:{player:players[0]||'',pos:''}
   };
 }
 function saveLiveDraft(){try{if(LIVE)localStorage.setItem('bb_live_draft',JSON.stringify(LIVE))}catch{}}
 function loadLiveDraft(){try{const s=localStorage.getItem('bb_live_draft');return s?JSON.parse(s):null}catch{return null}}
+function activePlayersInLive(L,fallbackNames=[]){
+  const map=new Map();
+  (L.starters||[]).forEach(s=>{if(s.player)map.set(s.player,{player:s.player,pos:s.pos||'',order:s.order||''})});
+  L.innings.forEach(x=>{
+    if(x.inn<=L.curInn){
+      (x.subs||[]).forEach(sb=>{
+        if(sb.outPlayer&&map.has(sb.outPlayer)){
+          const old=map.get(sb.outPlayer);
+          map.delete(sb.outPlayer);
+          if(sb.inPlayer)map.set(sb.inPlayer,{player:sb.inPlayer,pos:sb.pos||old.pos,order:old.order});
+        }else if(sb.inPlayer){
+          map.set(sb.inPlayer,{player:sb.inPlayer,pos:sb.pos||'',order:''});
+        }
+      });
+    }
+  });
+  const list=[...map.values()].map(x=>x.player).filter(Boolean);
+  return list.length?list:fallbackNames;
+}
 
 /* ---------- 球場圖 ---------- */
 const FIELD=`<svg viewBox="0 0 480 450" aria-hidden="true"><path d="M240 440 L18 218 A314 314 0 0 1 462 218 Z" fill="#3E8E5A"/><path d="M240 440 L120 320 A170 170 0 0 1 360 320 Z" fill="#C9935E"/><polygon points="240,410 315,335 240,260 165,335" fill="#3E8E5A"/><line x1="240" y1="440" x2="18" y2="218" stroke="#fff" stroke-width="2"/><line x1="240" y1="440" x2="462" y2="218" stroke="#fff" stroke-width="2"/><circle cx="240" cy="335" r="16" fill="#C9935E"/>${[[240,410],[315,335],[240,260],[165,335]].map(([x,y])=>`<rect x="${x-6}" y="${y-6}" width="12" height="12" fill="#fff" transform="rotate(45 ${x} ${y})"/>`).join('')}</svg>`;
@@ -149,34 +169,50 @@ live:{
       ...rp.docs.map(x=>x.data()).filter(p=>p.name).map(p=>p.name)
     ])].sort(zh);
     if(!LIVE)LIVE=loadLiveDraft()||newLiveState(names);
-    if(!LIVE.curBat.player&&names[0])LIVE.curBat.player=names[0];
-    if(!LIVE.curFld.player&&names[0])LIVE.curFld.player=names[0];
+    if(!Array.isArray(LIVE.starters))LIVE.starters=[];
+    LIVE.innings.forEach(x=>{
+      if(!Array.isArray(x.subs))x.subs=[];
+      if(!Array.isArray(x.oppLogs))x.oppLogs=[];
+      if(typeof x.oppRuns!=='number')x.oppRuns=0;
+    });
+    const avail=activePlayersInLive(LIVE,names);
+    if(!avail.includes(LIVE.curBat.player))LIVE.curBat.player=avail[0]||'';
+    if(!avail.includes(LIVE.curFld.player))LIVE.curFld.player=avail[0]||'';
     const curObj=LIVE.innings.find(x=>x.inn===LIVE.curInn)||LIVE.innings[0];
-    if(curObj&&!curObj.pit.pitcher&&names[0])curObj.pit.pitcher=names[0];
-    return {names};
+    if(curObj&&!avail.includes(curObj.pit.pitcher))curObj.pit.pitcher=avail[0]||'';
+    return {names,avail};
   },
-  html({names}){
+  html({names,avail}){
     const L=LIVE;
     const cur=L.innings.find(x=>x.inn===L.curInn)||L.innings[0];
-    const pSel=(id,val)=>`<select id="${id}">${names.map(n=>`<option value="${esc(n)}"${n===val?' selected':''}>${esc(n)}</option>`).join('')}${val&&!names.includes(val)?`<option value="${esc(val)}" selected>${esc(val)}</option>`:''}</select>`;
+    const pSel=(id,val,pool=avail)=>`<select id="${id}">${pool.map(n=>`<option value="${esc(n)}"${n===val?' selected':''}>${esc(n)}</option>`).join('')}${val&&!pool.includes(val)?`<option value="${esc(val)}" selected>${esc(val)}</option>`:''}</select>`;
     const innTabs=L.innings.map(x=>`<button class="btn pill${x.inn===L.curInn?' on':''}" data-a="lv_inn" data-v="${x.inn}">第 ${x.inn} 局</button>`).join('');
+
+    const starterList=L.starters.length?`<div class="sc"><table><thead><tr><th class="l">棒次</th><th class="l">先發球員</th><th class="l">守備位置</th><th class="l"></th></tr></thead><tbody>${L.starters.map((s,i)=>`<tr><td class="l">${s.order?s.order+' 棒':'—'}</td><td class="l"><strong>${esc(s.player)}</strong></td><td class="l">${esc(s.pos||'—')}</td><td class="l"><button class="btn sm" data-a="lv_sdel" data-v="${i}">移除</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">尚未設定先發名單，可按「從排陣容載入」或在下方逐一加入先發球員。</p>';
+
+    const curSubs=cur.subs.length?`<ul class="list">${cur.subs.map((sb,i)=>`<li><span class="d">第 ${cur.inn} 局</span><span><strong>${esc(sb.inPlayer)}</strong> 換下 <strong>${esc(sb.outPlayer)}</strong>${sb.pos?`（${esc(sb.pos)}）`:''}</span><button class="btn sm" data-a="lv_subdel" data-v="${i}">移除</button></li>`).join('')}</ul>`:'<p class="empty">第 '+cur.inn+' 局尚無換人紀錄。</p>';
+    const allSubs=L.innings.flatMap(x=>(x.subs||[]).map(sb=>`第 ${x.inn} 局：${sb.inPlayer} 換下 ${sb.outPlayer}${sb.pos?'（'+sb.pos+'）':''}`));
 
     const pitTotal=cur.pit.strikes+cur.pit.balls+cur.pit.fouls;
     const batPitchesTxt=L.curBat.pitches.map(p=>({S:'好球',B:'壞球',F:'界外'}[p]||p)).join(' → ')||'尚未記錄球數';
 
-    const batList=cur.batLogs.length?`<ul class="list">${cur.batLogs.map((b,i)=>`<li><span class="d num">#${i+1}</span><span><strong>${esc(b.player)}</strong>：${esc(b.label)}${b.rbi?`（${b.rbi} 打點）`:''} <span class="d s">［${b.pitches.length} 球：${b.pitches.join('')||'無'}］</span></span><button class="btn sm" data-a="lv_bdel" data-v="${i}">移除</button></li>`).join('')}</ul>`:'<p class="empty">這一局還沒有打席紀錄。</p>';
+    const batList=cur.batLogs.length?`<ul class="list">${cur.batLogs.map((b,i)=>`<li><span class="d num">#${i+1}</span><span><strong>${esc(b.player)}</strong>：${esc(b.label)}${b.rbi?`（${b.rbi} 打點）`:''} <span class="d s">［${b.pitches.length} 球：${b.pitches.join('')||'無'}］</span></span><button class="btn sm" data-a="lv_bdel" data-v="${i}">移除</button></li>`).join('')}</ul>`:'<p class="empty">這一局還沒有我方打席紀錄。</p>';
+
+    const oppLogList=cur.oppLogs.length?`<ul class="list">${cur.oppLogs.map((o,i)=>`<li><span class="d num">#${i+1}</span><span>對手：<strong>${esc(o.label)}</strong>${o.note?`（${esc(o.note)}）`:''}</span><button class="btn sm" data-a="lv_odel" data-v="${i}">移除</button></li>`).join('')}</ul>`:'<p class="empty">這一局還沒有對手打席紀錄。</p>';
 
     const fldList=cur.fldLogs.length?`<ul class="list">${cur.fldLogs.map((f,i)=>`<li><span class="d">${esc(f.pos||'守備')}</span><span><strong>${esc(f.player)}</strong>：${esc(f.label)}</span><button class="btn sm" data-a="lv_fdel" data-v="${i}">移除</button></li>`).join('')}</ul>`:'<p class="empty">這一局還沒有守備紀錄。</p>';
 
-    // 全場累計預覽（即將匯入的數據）
     const bSum={},pSum={},fSum={};
+    let ourRuns=0,oppRuns=0,oppHits=0,oppOutsTotal=0;
     L.innings.forEach(x=>{
+      oppRuns+=+x.oppRuns||0;
+      (x.oppLogs||[]).forEach(o=>{oppHits+=o.H||0;oppOutsTotal+=o.outs||0});
       x.batLogs.forEach(b=>{
+        ourRuns+=+b.rbi||0;
         const o=bSum[b.player]??={AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};
         ['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>o[k]+=b[k]||0);
       });
-      const pt=x.pit;
-      const tot=pt.strikes+pt.balls+pt.fouls;
+      const pt=x.pit,tot=pt.strikes+pt.balls+pt.fouls;
       if(pt.pitcher&&(tot>0||pt.outs>0||pt.er>0||pt.uer>0||pt.bb>0||pt.so>0||pt.res)){
         const o=pSum[pt.pitcher]??={outs:0,pitches:0,strikes:0,balls:0,er:0,uer:0,bb:0,so:0,res:''};
         o.outs+=+pt.outs||0;o.pitches+=tot;o.strikes+=+pt.strikes||0;o.balls+=+pt.balls||0;
@@ -189,7 +225,8 @@ live:{
       });
     });
 
-    const sumPreview=`<section class="card" aria-label="本場累計預覽"><div class="row"><h2>本場累計預覽（共 ${L.innings.length} 局）</h2><span class="d s">按「結束比賽並匯入數據」後會直接寫入「數據」分頁</span></div>`+
+    const sumPreview=`<section class="card" aria-label="本場累計預覽"><div class="row"><h2>本場累計預覽（共 ${L.innings.length} 局｜我方 ${ourRuns} 分 ： 對手 ${oppRuns} 分）</h2><span class="d s">對手累計 ${oppHits} 安打、${oppOutsTotal} 出局</span></div>`+
+      (allSubs.length?`<p class="d s"><strong>換人時序：</strong>${esc(allSubs.join(' ／ '))}</p>`:'')+
       `<div class="cols"><div style="flex:1 1 260px"><h3>打擊累計（${Object.keys(bSum).length} 人）</h3>${Object.keys(bSum).length?`<div class="sc"><table><thead><tr><th class="l">球員</th><th>打數</th><th>安打</th><th>全壘打</th><th>打點</th><th>四死</th><th>三振</th></tr></thead><tbody>${Object.entries(bSum).map(([k,v])=>`<tr><td class="l">${esc(k)}</td><td>${v.AB}</td><td>${v.H}</td><td>${v.HR}</td><td>${v.RBI}</td><td>${v.BB}</td><td>${v.SO}</td></tr>`).join('')}</tbody></table></div>`:'<p class="d s">尚無打擊紀錄</p>'}</div>`+
       `<div style="flex:1 1 260px"><h3>投手累計（${Object.keys(pSum).length} 人）</h3>${Object.keys(pSum).length?`<div class="sc"><table><thead><tr><th class="l">投手</th><th>局數</th><th>總用球</th><th>好/壞</th><th>責失</th><th>三振</th></tr></thead><tbody>${Object.entries(pSum).map(([k,v])=>`<tr><td class="l">${esc(k)}</td><td>${outs2ip(v.outs)}</td><td>${v.pitches}</td><td>${v.strikes}/${v.balls}</td><td>${v.er}</td><td>${v.so}</td></tr>`).join('')}</tbody></table></div>`:'<p class="d s">尚無投手紀錄</p>'}</div>`+
       `<div style="flex:1 1 240px"><h3>守備累計（${Object.keys(fSum).length} 人）</h3>${Object.keys(fSum).length?`<div class="sc"><table><thead><tr><th class="l">球員</th><th>刺殺</th><th>助殺</th><th>失誤</th><th>守備率</th></tr></thead><tbody>${Object.entries(fSum).map(([k,v])=>{const tc=v.PO+v.A+v.E;return`<tr><td class="l">${esc(k)}</td><td>${v.PO}</td><td>${v.A}</td><td>${v.E}</td><td>${tc?f3((v.PO+v.A)/tc):'—'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="d s">尚無守備紀錄</p>'}</div></div></section>`;
@@ -204,10 +241,21 @@ live:{
   <p class="d s">比賽打到第幾局就按「＋ 新增下一局」加到第幾局；時間到結束時直接按「結束比賽並匯入數據」。</p>
 </section>
 
+<section class="card" aria-label="今日先發名單">
+  <div class="row"><h2>今日先發名單</h2><button class="btn sm" data-a="lv_load_lineup">從排陣容載入當天名單</button></div>
+  <div class="bar">
+    <label class="s">棒次<select id="lv_s_ord" class="mini"><option value="">先發/守備</option>${[1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n} 棒</option>`).join('')}</select></label>
+    <label class="s">球員${pSel('lv_s_player',names[0]||'',names)}</label>
+    <label class="s">位置<select id="lv_s_pos" class="mini"><option value="">位置</option>${POS.map(([k,n])=>`<option value="${k}">${k} ${n}</option>`).join('')}</select></label>
+    <button class="btn pri sm" data-a="lv_sadd">加入先發</button>
+  </div>
+  ${starterList}
+</section>
+
 <div class="cols">
   <section class="card" style="flex:1 1 380px" aria-label="進攻半局打者紀錄">
-    <h2>第 ${cur.inn} 局・進攻紀錄（逐球 → 打席結果）</h2>
-    <div class="bar"><label>打者 ${pSel('lv_b_player',L.curBat.player)}</label><label>本打席打點 <input id="lv_b_rbi" type="number" min="0" value="${L.curBat.rbi}" style="width:72px"></label></div>
+    <h2>第 ${cur.inn} 局・我方進攻（逐球 → 打席結果）</h2>
+    <div class="bar"><label>打者 ${pSel('lv_b_player',L.curBat.player,avail)}</label><label>本打席打點 <input id="lv_b_rbi" type="number" min="0" value="${L.curBat.rbi}" style="width:72px"></label></div>
     <div class="bar">
       <button class="btn sm" data-a="lv_bp" data-v="S">好球 (S)</button>
       <button class="btn sm" data-a="lv_bp" data-v="B">壞球 (B)</button>
@@ -215,7 +263,7 @@ live:{
       <button class="btn sm" data-a="lv_bp_undo">退一球</button>
     </div>
     <p class="d s">目前球數（共 ${L.curBat.pitches.length} 球）：<strong>${esc(batPitchesTxt)}</strong></p>
-    <h3>點選打席結果（自動寫入本局紀錄並重設下一棒球數）</h3>
+    <h3>點選我方打席結果</h3>
     <div class="bar">
       <button class="btn pri sm" data-a="lv_bres" data-v="1B">一壘安打</button>
       <button class="btn pri sm" data-a="lv_bres" data-v="2B">二壘安打</button>
@@ -227,13 +275,13 @@ live:{
       <button class="btn sm" data-a="lv_bres" data-v="GO">滾地出局</button>
       <button class="btn sm" data-a="lv_bres" data-v="SF">高飛犧牲打</button>
     </div>
-    <h3>第 ${cur.inn} 局已完成打席</h3>
+    <h3>第 ${cur.inn} 局我方已完成打席</h3>
     ${batList}
   </section>
 
-  <section class="card" style="flex:1 1 380px" aria-label="防守半局投手與守備紀錄">
-    <h2>第 ${cur.inn} 局・防守紀錄（投手用球 ＋ 守備機會）</h2>
-    <div class="bar"><label>本局投手 ${pSel('lv_p_player',cur.pit.pitcher)}</label><select id="lv_p_res" aria-label="勝敗"><option value=""${!cur.pit.res?' selected':''}>無關勝敗</option><option value="W"${cur.pit.res==='W'?' selected':''}>勝投 (W)</option><option value="L"${cur.pit.res==='L'?' selected':''}>敗投 (L)</option></select></div>
+  <section class="card" style="flex:1 1 380px" aria-label="防守半局投手與對手攻守紀錄">
+    <h2>第 ${cur.inn} 局・我方防守（投手用球 ＋ 對手半局攻守）</h2>
+    <div class="bar"><label>本局投手 ${pSel('lv_p_player',cur.pit.pitcher,avail)}</label><select id="lv_p_res" aria-label="勝敗"><option value=""${!cur.pit.res?' selected':''}>無關勝敗</option><option value="W"${cur.pit.res==='W'?' selected':''}>勝投 (W)</option><option value="L"${cur.pit.res==='L'?' selected':''}>敗投 (L)</option></select></div>
     <div class="bar">
       <button class="btn pri sm" data-a="lv_pp" data-v="S">好球 +1（${cur.pit.strikes}）</button>
       <button class="btn sm" data-a="lv_pp" data-v="B">壞球 +1（${cur.pit.balls}）</button>
@@ -243,14 +291,40 @@ live:{
     <p class="d s">本半局用球數：<strong>${pitTotal} 球</strong>（好球 ${cur.pit.strikes} / 壞球 ${cur.pit.balls} / 界外 ${cur.pit.fouls}）</p>
     <div class="bar">
       <label class="s">本局抓出局數<select id="lv_p_outs" class="mini"><option value="0"${cur.pit.outs==0?' selected':''}>0 出局 (0.0)</option><option value="1"${cur.pit.outs==1?' selected':''}>1 出局 (0.1)</option><option value="2"${cur.pit.outs==2?' selected':''}>2 出局 (0.2)</option><option value="3"${cur.pit.outs==3?' selected':''}>3 出局 (1.0)</option></select></label>
+      <label class="s">對手本局得分<input id="lv_opp_runs" type="number" min="0" value="${cur.oppRuns}" style="width:60px"></label>
       <label class="s">責失<input id="lv_p_er" type="number" min="0" value="${cur.pit.er}" style="width:60px"></label>
       <label class="s">非責失<input id="lv_p_uer" type="number" min="0" value="${cur.pit.uer}" style="width:60px"></label>
       <label class="s">四壞<input id="lv_p_bb" type="number" min="0" value="${cur.pit.bb}" style="width:60px"></label>
       <label class="s">三振<input id="lv_p_so" type="number" min="0" value="${cur.pit.so}" style="width:60px"></label>
     </div>
-    <h3>守備機會與失誤登記</h3>
+
+    <h3>對手半局結果（免填名字，直接點安打或出局方式）</h3>
     <div class="bar">
-      <label>守備球員 ${pSel('lv_f_player',L.curFld.player)}</label>
+      <button class="btn pri sm" data-a="lv_ores" data-v="1B">對手一安</button>
+      <button class="btn pri sm" data-a="lv_ores" data-v="2B">對手二安</button>
+      <button class="btn pri sm" data-a="lv_ores" data-v="3B">對手三安</button>
+      <button class="btn acc sm" data-a="lv_ores" data-v="HR">對手全壘打</button>
+      <button class="btn sm" data-a="lv_ores" data-v="BB">四壞／觸身</button>
+      <button class="btn sm" data-a="lv_ores" data-v="E">我方失誤上壘</button>
+      <button class="btn sm" data-a="lv_ores" data-v="SO">三振出局</button>
+      <button class="btn sm" data-a="lv_ores" data-v="GO">滾地出局</button>
+      <button class="btn sm" data-a="lv_ores" data-v="FO">飛球接殺</button>
+      <button class="btn sm" data-a="lv_ores" data-v="DP">雙殺打 (2出局)</button>
+    </div>
+    ${oppLogList}
+
+    <h3>第 ${cur.inn} 局換人紀錄（標註在哪一局換人）</h3>
+    <div class="bar">
+      <label class="s">換上${pSel('lv_sub_in',names[0]||'',names)}</label>
+      <label class="s">換下${pSel('lv_sub_out',avail[0]||names[0]||'',[...new Set([...avail,...names])])}</label>
+      <label class="s">位置<select id="lv_sub_pos" class="mini"><option value="">位置</option>${POS.map(([k,n])=>`<option value="${k}">${k} ${n}</option>`).join('')}</select></label>
+      <button class="btn sm" data-a="lv_subadd">登記第 ${cur.inn} 局換人</button>
+    </div>
+    ${curSubs}
+
+    <h3>我方守備機會與失誤登記</h3>
+    <div class="bar">
+      <label>守備球員 ${pSel('lv_f_player',L.curFld.player,avail)}</label>
       <select id="lv_f_pos" aria-label="守備位置"><option value="">位置</option>${POS.map(([k,n])=>`<option value="${k}"${L.curFld.pos===k?' selected':''}>${k} ${n}</option>`).join('')}</select>
     </div>
     <div class="bar">
@@ -268,15 +342,16 @@ ${sumPreview}
 
 stats:{
   async load(){
-    const [g,us,ps,rp,fs]=await Promise.all([loadGames(),getDocs(collection(db,'users')),getDocs(collection(db,'pitching_stats')),getDocs(collection(db,'roster_players')),getDocs(collection(db,'fielding_stats'))]);
+    const [g,us,ps,rp,fs,gs]=await Promise.all([loadGames(),getDocs(collection(db,'users')),getDocs(collection(db,'pitching_stats')),getDocs(collection(db,'roster_players')),getDocs(collection(db,'fielding_stats')),getDocs(collection(db,'game_summaries'))]);
     const pitch=ps.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     const field=fs.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const gameSummaries=gs.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     const num=Object.fromEntries([
       ...rp.docs.map(x=>x.data()).filter(p=>p.name).map(p=>[p.name,p.num||'']),
       ...us.docs.map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||''])
     ]);
-    return {g,pitch,field,num}},
-  html({g,pitch,field,num}){
+    return {g,pitch,field,gameSummaries,num}},
+  html({g,pitch,field,gameSummaries,num}){
     const isCo=P?.role==='coach';
     let rows=g;
     if(SF==='last5'){const ks=new Set([...new Set(g.map(gkey))].sort().reverse().slice(0,5));rows=g.filter(r=>ks.has(gkey(r)))}
@@ -362,12 +437,11 @@ stats:{
       (pSum.length?`<h3>區間投手累計與近 7 天體力估算（近 7 天區間：${d7Start} ～ ${refDay}）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">出賽</th><th scope="col">勝-敗</th><th scope="col">總局數</th><th scope="col">近7天用球</th><th scope="col" class="l">體力估算</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th></tr></thead><tbody>${pSumRows}</tbody></table></div>`:'<p class="empty">這個日期區間還沒有投手紀錄。</p>')+
       (pFiltered.length?`<h3>區間內逐場明細（點「修改」可更改該日數據再按「儲存」，或按「刪除」移除）</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col">勝敗</th><th scope="col">投球局數</th><th scope="col">用球數</th><th scope="col">責失分</th><th scope="col">非責失分</th><th scope="col">四壞球</th><th scope="col">三振</th><th scope="col">ERA</th><th scope="col">BB/9</th><th scope="col">K/9</th><th scope="col" class="l"></th></tr></thead><tbody>${ptb}</tbody></table></div>`:'')+'</section>';
 
-    // 守備數據彙整與守備率 FLD%
     const fMap={};
     field.forEach(r=>{
       const name=r.player||'';if(!name)return;
       const cur=fMap[name]??={player:name,g:new Set(),PO:0,A:0,E:0};
-      cur.g.add((r.date||'')+(r.opp||''));
+      cur.g.add(r.gameId||((r.date||'')+(r.opp||'')));
       cur.PO+=+r.PO||0;
       cur.A+=+r.A||0;
       cur.E+=+r.E||0;
@@ -395,7 +469,24 @@ stats:{
       (fSum.length?`<h3>守備累計排行</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">出賽</th><th scope="col">守備機會</th><th scope="col">刺殺 PO</th><th scope="col">助殺 A</th><th scope="col">失誤 E</th><th scope="col">守備率 FLD%</th></tr></thead><tbody>${fSumRows}</tbody></table></div>`:'<p class="empty">還沒有守備紀錄，可在上方新增或透過「比賽紀錄」匯入。</p>')+
       (field.length?`<h3>逐場守備明細</h3><div class="sc"><table><thead><tr><th scope="col" class="l">背號</th><th scope="col" class="l">球員</th><th scope="col">日期</th><th scope="col" class="l">對手</th><th scope="col" class="l">位置</th><th scope="col">刺殺</th><th scope="col">助殺</th><th scope="col">失誤</th><th scope="col">守備率</th><th scope="col" class="l"></th></tr></thead><tbody>${fDetRows}</tbody></table></div>`:'')+'</section>';
 
-    return `<div style="display:flex;flex-direction:column;gap:20px">${lb}${trend}<section class="card" aria-label="打者數據"><div class="row"><h2>打者數據</h2><div class="bar" role="group" aria-label="篩選範圍">${pill('all','整季',SF,'sf')}${pill('last5','最近 5 場',SF,'sf')}</div></div>`+
+    const selGame=GAME_VIEW?gameSummaries.find(x=>x.id===GAME_VIEW):null;
+    const gameDetailCard=selGame?`<section class="card" aria-label="單場完整紀錄"><div class="row"><h2>單場明細：${esc(selGame.date||'')} vs ${esc(selGame.opp||'未填對手')}（共 ${selGame.inningsCount||1} 局｜我方 ${selGame.ourRuns??selGame.batR??0} ： 對手 ${selGame.oppRuns??0}）</h2><button class="btn sm" data-a="gview" data-v="">關閉明細</button></div>`+
+      ((selGame.subs||[]).length?`<p class="d s"><strong>換人時序：</strong>${esc(selGame.subs.join(' ／ '))}</p>`:'')+
+      ((selGame.oppSummary||[]).length?`<h3>對手各局攻守摘要</h3><p class="d s">${esc(selGame.oppSummary.join(' ｜ '))}</p>`:'')+
+      ((selGame.batRows||[]).length?`<h3>本場打擊</h3><div class="sc"><table><thead><tr><th class="l">球員</th><th>打數</th><th>安打</th><th>全壘打</th><th>打點</th><th>四死</th><th>三振</th></tr></thead><tbody>${selGame.batRows.map(b=>`<tr><td class="l">${esc(b.player)}</td><td>${b.AB}</td><td>${b.H}</td><td>${b.HR}</td><td>${b.RBI}</td><td>${b.BB}</td><td>${b.SO}</td></tr>`).join('')}</tbody></table></div>`:'')+
+      ((selGame.pitRows||[]).length?`<h3>本場投手</h3><div class="sc"><table><thead><tr><th class="l">投手</th><th>局數</th><th>用球</th><th>好/壞</th><th>責失</th><th>三振</th></tr></thead><tbody>${selGame.pitRows.map(pt=>`<tr><td class="l">${esc(pt.player)}</td><td>${outs2ip(pt.outs)}</td><td>${pt.pitches}</td><td>${pt.strikes}/${pt.balls}</td><td>${pt.er}</td><td>${pt.so}</td></tr>`).join('')}</tbody></table></div>`:'')+
+      ((selGame.fldRows||[]).length?`<h3>本場守備</h3><div class="sc"><table><thead><tr><th class="l">球員</th><th>位置</th><th>刺殺</th><th>助殺</th><th>失誤</th><th>守備率</th></tr></thead><tbody>${selGame.fldRows.map(fd=>{const tc=(fd.PO||0)+(fd.A||0)+(fd.E||0);return`<tr><td class="l">${esc(fd.player)}</td><td>${esc(fd.pos||'—')}</td><td>${fd.PO}</td><td>${fd.A}</td><td>${fd.E}</td><td>${tc?f3(((fd.PO||0)+(fd.A||0))/tc):'—'}</td></tr>`}).join('')}</tbody></table></div>`:'')+'</section>':'';
+
+    const gameRows=gameSummaries.map(gm=>{
+      const ftc=gm.fldTC||0,ffld=ftc>0?f3(((gm.fldPO||0)+(gm.fldA||0))/ftc):'—';
+      const scoreTxt=`${gm.ourRuns??gm.batR??0} ： ${gm.oppRuns??0}`;
+      return `<tr><td>${esc(gm.date||'')}</td><td class="l"><strong>${esc(gm.opp||'未填對手')}</strong></td><td>${scoreTxt}</td><td>${gm.inningsCount||1} 局</td><td>${gm.batH||0}H / ${gm.batAB||0}AB</td><td>對手 ${gm.oppHits??0}H / ${gm.oppOuts??0}出局</td><td>${outs2ip(gm.pitOuts||0)}（${gm.pitPitches||0}球）</td><td>${ffld}（${gm.fldE||0}E）</td><td class="l"><div class="bar"><button class="btn sm" data-a="gview" data-v="${esc(gm.id)}">查看整場</button>${isCo?`<button class="btn sm" data-a="gsumdel" data-id="${esc(gm.id)}">刪除整場</button>`:''}</div></td></tr>`;
+    }).join('');
+
+    const gamesSec=`<section class="card" aria-label="整場比賽紀錄"><div class="row"><h2>整場比賽紀錄（單場總覽）</h2><span class="d s">透過「比賽紀錄」匯入的比賽會以「整場」為單位留存於此</span></div>`+
+      (gameSummaries.length?`<div class="sc"><table><thead><tr><th>日期</th><th class="l">對手</th><th>比數(我:敵)</th><th>打滿局數</th><th>我方打擊</th><th>對手攻守</th><th>投手局數／用球</th><th>守備率／失誤</th><th class="l"></th></tr></thead><tbody>${gameRows}</tbody></table></div>`:'<p class="empty">還沒有整場比賽紀錄，到「比賽紀錄」打完後按「結束比賽並匯入數據」就會出現在這裡。</p>')+'</section>';
+
+    return `<div style="display:flex;flex-direction:column;gap:20px">${gamesSec}${gameDetailCard}${lb}${trend}<section class="card" aria-label="打者數據"><div class="row"><h2>打者數據</h2><div class="bar" role="group" aria-label="篩選範圍">${pill('all','整季',SF,'sf')}${pill('last5','最近 5 場',SF,'sf')}</div></div>`+
       addBatBar+
       (a.length?`<div class="sc"><table><thead><tr><th scope="col" class="l">背號</th>${th}</tr></thead><tbody>${tb}</tbody></table></div><p class="d s">點欄位標題可以改變排序；點球員名字看他的表現趨勢。</p>`:'<p class="empty">還沒有資料，先在上方新增或於下方匯入一份 CSV。</p>')+
       `${gDetSec}</section>${psec}${fsec}<section class="card" aria-label="匯入比賽紀錄"><h2>匯入比賽紀錄（CSV）</h2><p class="d s">範本會列出隊員；日期、對手及成績欄請自行填寫。自建 CSV 請存成 UTF-8。同一場同一位球員重複匯入會覆蓋舊資料。</p><div class="bar"><button class="btn" data-a="template">下載 CSV 範本</button><input type="file" id="f" accept=".csv" aria-label="選擇 CSV 檔"><button class="btn acc" data-a="imp">匯入</button></div></section></div>`}},
@@ -516,12 +607,12 @@ const A={
     await deleteDoc(doc(db,'roster_players',d.id));
     log('已減少球員');render()},
 
-  /* ---------- Live 比賽紀錄操作 ---------- */
+  /* ---------- Live 比賽紀錄、先發、換人與對手攻守操作 ---------- */
   lv_inn(d){LIVE.curInn=+d.v;saveLiveDraft();paint()},
   lv_add_inn(){
     const next=LIVE.innings.length+1;
     const prev=LIVE.innings[LIVE.innings.length-1];
-    LIVE.innings.push({inn:next,batLogs:[],pit:{pitcher:prev?.pit?.pitcher||'',strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''},fldLogs:[]});
+    LIVE.innings.push({inn:next,subs:[],batLogs:[],oppLogs:[],oppRuns:0,pit:{pitcher:prev?.pit?.pitcher||'',strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''},fldLogs:[]});
     LIVE.curInn=next;saveLiveDraft();paint()},
   lv_del_inn(){
     if(LIVE.innings.length<=1)return;
@@ -529,6 +620,37 @@ const A={
     LIVE.innings.pop();
     if(LIVE.curInn>LIVE.innings.length)LIVE.curInn=LIVE.innings.length;
     saveLiveDraft();paint()},
+  lv_sadd(){
+    const player=$('#lv_s_player')?.value;if(!player)return log('請選擇先發球員');
+    const order=$('#lv_s_ord')?.value||'',pos=$('#lv_s_pos')?.value||'';
+    LIVE.starters.push({order,player,pos});
+    if(!LIVE.curBat.player)LIVE.curBat.player=player;
+    if(!LIVE.curFld.player)LIVE.curFld.player=player;
+    saveLiveDraft();paint()},
+  lv_sdel(d){LIVE.starters.splice(+d.v,1);saveLiveDraft();paint()},
+  async lv_load_lineup(){
+    const s=await getDoc(doc(db,'lineups',LIVE.date||today()));
+    if(!s.exists())return log('這一天還沒有儲存過的先發陣容');
+    const data=s.data();
+    const list=(data.order||[]).map((e,i)=>({order:String(i+1),player:e.name||'',pos:e.pos||''})).filter(x=>x.player);
+    if(data.pitcher?.name&&!list.some(x=>x.player===data.pitcher.name)){
+      list.push({order:'',player:data.pitcher.name,pos:'P'});
+    }
+    if(!list.length)return log('該日陣容裡沒有球員資料');
+    LIVE.starters=list;
+    if(data.opp)LIVE.opp=data.opp;
+    const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
+    if(cur&&data.pitcher?.name)cur.pit.pitcher=data.pitcher.name;
+    saveLiveDraft();log(`已載入 ${list.length} 位先發球員`);paint()},
+  lv_subadd(){
+    const inPlayer=$('#lv_sub_in')?.value,outPlayer=$('#lv_sub_out')?.value,pos=$('#lv_sub_pos')?.value||'';
+    if(!inPlayer)return log('請選擇換上球員');
+    const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
+    cur.subs.push({inPlayer,outPlayer,pos});
+    saveLiveDraft();log(`已記錄第 ${cur.inn} 局換人`);paint()},
+  lv_subdel(d){
+    const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
+    cur.subs.splice(+d.v,1);saveLiveDraft();paint()},
   lv_bp(d){LIVE.curBat.pitches.push(d.v);saveLiveDraft();paint()},
   lv_bp_undo(){LIVE.curBat.pitches.pop();saveLiveDraft();paint()},
   lv_bres(d){
@@ -554,6 +676,29 @@ const A={
   lv_bdel(d){
     const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
     cur.batLogs.splice(+d.v,1);saveLiveDraft();paint()},
+  lv_ores(d){
+    const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
+    const map={
+      '1B':{label:'一壘安打',H:1,outs:0,note:''},
+      '2B':{label:'二壘安打',H:1,outs:0,note:''},
+      '3B':{label:'三壘安打',H:1,outs:0,note:''},
+      'HR':{label:'全壘打',H:1,outs:0,note:''},
+      'BB':{label:'四壞／觸身保送',H:0,outs:0,note:'投手四壞+1'},
+      'E':{label:'我方失誤上壘',H:0,outs:0,note:'記得下方登記失誤球員'},
+      'SO':{label:'三振出局',H:0,outs:1,note:'投手三振+1'},
+      'GO':{label:'滾地出局',H:0,outs:1,note:''},
+      'FO':{label:'飛球接殺',H:0,outs:1,note:''},
+      'DP':{label:'雙殺打',H:0,outs:2,note:'2出局'}
+    };
+    const info=map[d.v];if(!info)return;
+    cur.oppLogs.push({...info});
+    if(d.v==='BB')cur.pit.bb=(+cur.pit.bb||0)+1;
+    if(d.v==='SO')cur.pit.so=(+cur.pit.so||0)+1;
+    if(info.outs>0)cur.pit.outs=Math.min(3,(+cur.pit.outs||0)+info.outs);
+    saveLiveDraft();paint()},
+  lv_odel(d){
+    const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
+    cur.oppLogs.splice(+d.v,1);saveLiveDraft();paint()},
   lv_pp(d){
     const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
     if(d.v==='S')cur.pit.strikes++;
@@ -586,39 +731,62 @@ const A={
   async lv_export(){
     if(P?.role!=='coach')return log('只有教練可以匯入比賽數據');
     const date=(LIVE.date||today()).replace(/\//g,'-'),opp=(LIVE.opp||'').trim();
-    const bSum={},pSum={},fSum={};
+    const ts=Date.now(),gameId=[date,opp,ts].join('_').replace(/\//g,'-');
+    const bSum={},pSum={},fSum={},allSubs=[],oppSummary=[];
+    let ourRuns=0,oppRuns=0,oppHits=0,oppOuts=0;
     LIVE.innings.forEach(x=>{
+      oppRuns+=+x.oppRuns||0;
+      const oList=(x.oppLogs||[]).map(o=>{oppHits+=o.H||0;oppOuts+=o.outs||0;return o.label});
+      if(oList.length||x.oppRuns>0)oppSummary.push(`第${x.inn}局(${x.oppRuns||0}分)：${oList.join('、')||'無'}`);
+      (x.subs||[]).forEach(sb=>allSubs.push(`第 ${x.inn} 局：${sb.inPlayer} 換下 ${sb.outPlayer}${sb.pos?'（'+sb.pos+'）':''}`));
       x.batLogs.forEach(b=>{
-        const o=bSum[b.player]??={player:b.player,date,opp,AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};
+        ourRuns+=+b.rbi||0;
+        const o=bSum[b.player]??={player:b.player,date,opp,gameId,AB:0,H:0,D2:0,D3:0,HR:0,RBI:0,BB:0,SO:0,SF:0};
         ['AB','H','D2','D3','HR','RBI','BB','SO','SF'].forEach(k=>o[k]+=b[k]||0);
       });
       const pt=x.pit,tot=pt.strikes+pt.balls+pt.fouls;
       if(pt.pitcher&&(tot>0||pt.outs>0||pt.er>0||pt.uer>0||pt.bb>0||pt.so>0||pt.res)){
-        const o=pSum[pt.pitcher]??={player:pt.pitcher,date,opp,outs:0,pitches:0,strikes:0,balls:0,er:0,uer:0,bb:0,so:0,res:''};
+        const o=pSum[pt.pitcher]??={player:pt.pitcher,date,opp,gameId,outs:0,pitches:0,strikes:0,balls:0,er:0,uer:0,bb:0,so:0,res:''};
         o.outs+=+pt.outs||0;o.pitches+=tot;o.strikes+=+pt.strikes||0;o.balls+=+pt.balls||0;
         o.er+=+pt.er||0;o.uer+=+pt.uer||0;o.bb+=+pt.bb||0;o.so+=+pt.so||0;
         if(pt.res)o.res=pt.res;
       }
       x.fldLogs.forEach(f=>{
-        const o=fSum[f.player]??={player:f.player,date,opp,pos:f.pos||'',PO:0,A:0,E:0};
+        const o=fSum[f.player]??={player:f.player,date,opp,gameId,pos:f.pos||'',PO:0,A:0,E:0};
         o.PO+=f.PO||0;o.A+=f.A||0;o.E+=f.E||0;
         if(f.pos)o.pos=f.pos;
       });
     });
     const bList=Object.values(bSum),pList=Object.values(pSum),fList=Object.values(fSum);
-    if(!bList.length&&!pList.length&&!fList.length)return log('目前還沒有任何紀錄可以匯入');
-    if(!confirm(`確定要匯入這場共 ${LIVE.innings.length} 局的數據？（打擊 ${bList.length} 人、投手 ${pList.length} 人、守備 ${fList.length} 人）`))return;
-    const batch=writeBatch(db),ts=Date.now();
-    bList.forEach((o,i)=>batch.set(doc(db,'games',[date,opp,o.player,ts,i].join('_').replace(/\//g,'-')),o));
+    if(!bList.length&&!pList.length&&!fList.length&&!allSubs.length&&!oppSummary.length)return log('目前還沒有任何紀錄可以匯入');
+    if(!confirm(`確定要匯入這場共 ${LIVE.innings.length} 局的數據？（我方 ${ourRuns} 分：對手 ${oppRuns} 分）`))return;
+    const batch=writeBatch(db);
+    bList.forEach((o,i)=>batch.set(doc(db,'games',[gameId,o.player,i].join('_')),o));
     pList.forEach((o,i)=>{
       const ipVal=parseFloat(outs2ip(o.outs))||0;
-      batch.set(doc(db,'pitching_stats',[date,o.player,ts,i].join('_').replace(/\//g,'-')),{...o,ip:ipVal,era:calcEra(o.er,o.outs),ts:serverTimestamp()});
+      batch.set(doc(db,'pitching_stats',[gameId,o.player,i].join('_')),{...o,ip:ipVal,era:calcEra(o.er,o.outs),ts:serverTimestamp()});
     });
-    fList.forEach((o,i)=>batch.set(doc(db,'fielding_stats',[date,o.player,ts,i].join('_').replace(/\//g,'-')),{...o,ts:serverTimestamp()}));
+    fList.forEach((o,i)=>batch.set(doc(db,'fielding_stats',[gameId,o.player,i].join('_')),{...o,ts:serverTimestamp()}));
+    const batAB=bList.reduce((s,x)=>s+x.AB,0),batH=bList.reduce((s,x)=>s+x.H,0),batR=bList.reduce((s,x)=>s+x.RBI,0);
+    const pitOuts=pList.reduce((s,x)=>s+x.outs,0),pitPitches=pList.reduce((s,x)=>s+x.pitches,0),pitER=pList.reduce((s,x)=>s+x.er,0);
+    const fldPO=fList.reduce((s,x)=>s+x.PO,0),fldA=fList.reduce((s,x)=>s+x.A,0),fldE=fList.reduce((s,x)=>s+x.E,0),fldTC=fldPO+fldA+fldE;
+    batch.set(doc(db,'game_summaries',gameId),{
+      date,opp,inningsCount:LIVE.innings.length,starters:LIVE.starters||[],subs:allSubs,
+      ourRuns,oppRuns,oppHits,oppOuts,oppSummary,
+      batAB,batH,batR,pitOuts,pitPitches,pitER,fldPO,fldA,fldE,fldTC,
+      batRows:bList,pitRows:pList,fldRows:fList,ts:serverTimestamp()
+    });
     await batch.commit();
     localStorage.removeItem('bb_live_draft');
-    LIVE=null;tab='stats';
-    log('已匯入打擊、投手用球與守備數據！');render()},
+    LIVE=null;GAME_VIEW=gameId;tab='stats';
+    log('已匯入整場比賽、對手攻守與個人各項數據！');render()},
+  gview(d){GAME_VIEW=d.v||null;paint()},
+  async gsumdel(d){
+    if(P?.role!=='coach')return log('只有教練可以刪除整場紀錄');
+    if(!confirm('確定要刪除這整場比賽的總覽紀錄？'))return;
+    await deleteDoc(doc(db,'game_summaries',d.id));
+    if(GAME_VIEW===d.id)GAME_VIEW=null;
+    log('已刪除整場紀錄');render()},
 
   pclr(){PF='';PT='';paint()},
   ptpick(d){PTARGET=d.v||'';paint();$('[aria-label="投手用球數折線圖"]')?.scrollIntoView({behavior:'smooth',block:'nearest'})},
@@ -786,6 +954,7 @@ document.addEventListener('input',e=>{
     const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);
     if(e.target.id==='lv_opp'){LIVE.opp=e.target.value;saveLiveDraft()}
     if(e.target.id==='lv_b_rbi'){LIVE.curBat.rbi=+e.target.value||0;saveLiveDraft()}
+    if(e.target.id==='lv_opp_runs'&&cur){cur.oppRuns=+e.target.value||0;saveLiveDraft()}
     if(e.target.id==='lv_p_er'&&cur){cur.pit.er=+e.target.value||0;saveLiveDraft()}
     if(e.target.id==='lv_p_uer'&&cur){cur.pit.uer=+e.target.value||0;saveLiveDraft()}
     if(e.target.id==='lv_p_bb'&&cur){cur.pit.bb=+e.target.value||0;saveLiveDraft()}
