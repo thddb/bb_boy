@@ -2,7 +2,8 @@ import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase
 import {
   getAuth,
   verifyPasswordResetCode,
-  confirmPasswordReset
+  confirmPasswordReset,
+  signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 const cfg={
@@ -88,6 +89,7 @@ form.addEventListener("submit",async event=>{
 
   try{
     await confirmPasswordReset(auth,oobCode,password.value);
+    await signOut(auth);
     form.hidden=true;
     statusElement.hidden=true;
     result.hidden=false;
