@@ -5,6 +5,12 @@
   "hosting": {
     "site": "ccu-baseball-team",
     "public": "public",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      {
+        "source": "/reset-password",
+        "destination": "/reset-password.html"
+      }
+    ]
   }
 }

@@ -743,7 +743,13 @@ const A={
   async reset(){
     const email=$('#em').value.trim();
     if(!email)return log('請先輸入註冊時使用的 Email');
-    try{await sendPasswordResetEmail(auth,email);log('密碼重設連結已寄出，請查看信箱（含垃圾郵件）')}
+    try{
+      await sendPasswordResetEmail(auth,email,{
+        url:`${location.origin}/`,
+        handleCodeInApp:false
+      });
+      log('密碼重設連結已寄出，請查看信箱（含垃圾郵件）')
+    }
     catch(x){log(msg(x))}},
   async reg(){
     const n=$('#nm').value.trim();if(!n)return log('請填寫姓名');
