@@ -28,12 +28,17 @@ let SF='all',SK='ops',SD=-1,TR=null,TM='avg';
 let PF='',PT='',PTARGET='',GAME_VIEW=null,ONLY_THIS_GAME=false,EDIT_GSUM=false;
 let EP_ID=null,EG_ID=null,EF_ID=null;
 let LIVE=null;
+let ATT_FROM=shiftDays(today(),-30),ATT_TO=today();
+let URL_CI=(()=>{const p=new URLSearchParams(location.search);return p.get('ci_code')?{date:p.get('ci_date')||today(),code:p.get('ci_code')}:null})();
+const genCode=()=>{const s='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let o='';for(let i=0;i<5;i++)o+=s[Math.floor(Math.random()*s.length)];return o};
+const timeToMin=hmStr=>{if(!hmStr||!hmStr.includes(':'))return null;const [h,m]=hmStr.split(':').map(Number);return h*60+m};
+const nowHm=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
 
 let QUIZ_BANK=[
   {id:'q1',q:'無人出局一壘有人，右外野深遠安打，游擊手（SS）與二壘手（2B）的轉傳分工原則為何？',opts:['游擊手負責外野轉傳（Cutoff），二壘手補位二壘壘包','二壘手跑向右外野轉傳，游擊手守在三壘','兩人同時衝向外野接球，三壘手補二壘'],ans:0,exp:'右外野方向深遠安打通常由游擊手擔任第一線 Cutoff 對準三壘或本壘，二壘手負責看管二壘壘包。'},
   {id:'q2',q:'一出局一、三壘有人，打者擊出二壘方向滾地球（雙殺機會），游擊手與一壘手的第一時間動作是？',opts:['游擊手快速踩二壘轉傳一壘，三壘手注意三壘跑者動向','二壘手直接傳本壘，游擊手原地不動','一壘手離開壘包去幫二壘手接球'],ans:0,exp:'一出局拚雙殺優先抓二壘再轉傳一壘結束半局；三壘手需同時牽制三壘跑者避免提前起跑。'},
   {id:'q3',q:'無人出局二壘有人，打者擺出短打姿勢點向三壘方向，三壘手衝前處理時誰要補三壘？',opts:['游擊手（SS）補位三壘','左外野手衝進來補三壘','捕手跑去補三壘'],ans:0,exp:'三壘手趨前處理短打時，游擊手必須第一時間移動補位三壘，防止二壘跑者趁隙上三壘。'},
-  {q:'一壘有人、投手牽制一壘暴傳球滾向界外區，誰應該第一時間在一壘後方補位？',opts:['右外野手（RF）','中外野手（CF）','三壘手（3B）'],ans:0,exp:'投球或牽制往一壘方向時，右外野手每一球都應向一壘後方移動補位。'},
+  {id:'q4',q:'一壘有人、投手牽制一壘暴傳球滾向界外區，誰應該第一時間在一壘後方補位？',opts:['右外野手（RF）','中外野手（CF）','三壘手（3B）'],ans:0,exp:'投球或牽制往一壘方向時，右外野手每一球都應向一壘後方移動補位。'},
   {q:'兩出局滿壘、兩好三壞滿球數，打者擊出內野滾地球，守備方最穩當的選擇是？',opts:['傳向最近且有封殺狀態的壘包（如二壘或一壘）抓第三個出局數','一定要傳本壘觸殺跑者','等跑者跑過再傳三壘'],ans:0,exp:'兩出局滿壘所有跑者皆為強迫進壘（Force Play），傳向最近且最穩的封殺壘包即可結束該局。'},
   {q:'無人出局一壘有人，左外野前落地安打，一壘跑者積極衝向三壘時，左外野手回傳目標應對準？',opts:['三壘轉傳手（三壘手／游擊手對準三壘壘包）','直接高拋傳向一壘','傳給二壘手慢慢處理'],ans:0,exp:'左外野前安打應壓低球路對準三壘轉傳線，阻止跑者多推進一個壘包。'}
 ];
@@ -155,22 +160,128 @@ function lineupLines(){
 const V={
 checkin:{
   async load(){
-    const d=today();let mine=null,list=null;
-    try{const s=await getDoc(doc(db,'attendance',d+'_'+U.uid));mine=s.exists()?s.data():null}catch{}
-    if(P.role==='coach'){
-      const [s,us,rp]=await Promise.all([getDocs(query(collection(db,'attendance'),where('date','==',d))),safeGet('users'),safeGet('roster_players')]);
-      const num=Object.fromEntries([
-        ...(rp?.docs||[]).map(x=>x.data()).filter(p=>p.name).map(p=>[p.name,p.num||'']),
-        ...(us?.docs||[]).map(x=>x.data()).filter(u=>u.name).map(u=>[u.name,u.num||''])
-      ]);
-      list=s.docs.map(x=>x.data()).map(a=>({name:a.name,num:num[a.name]||num[a.uid]||'',t:a.ts?.toDate?.()})).sort((a,b)=>(a.t||0)-(b.t||0))}
-    return {d,mine,list}},
-  html({d,mine,list}){
-    let h=`<div class="cols"><section class="card" style="flex:1 1 320px;max-width:520px" aria-label="簽到"><p class="d">${md(d)}（${wd(d)}）</p><h2 style="font-size:22px">${esc(P.name)}${P.num?` <span class="d" style="font-weight:400">#${esc(P.num)}</span>`:''}</h2>`+
-      (mine?`<p class="ok">今天已經簽到${mine.ts?.toDate?' '+hm(mine.ts.toDate()):''}</p>`:'<button class="btn pri big" data-a="ci">簽到</button>')+'</section>';
-    if(list)h+=`<section class="card" style="flex:2 1 320px" aria-label="今日簽到名單"><div class="row"><h2>今日簽到</h2><span class="d">${list.length} 人</span></div>`+
-      (list.length?'<ul class="list">'+list.map(r=>`<li><span class="d">${r.num?'#'+esc(r.num):''}</span><span>${esc(r.name)}</span><span class="d num">${r.t?hm(r.t):''}</span></li>`).join('')+'</ul>':'<p class="empty">還沒有人簽到。</p>')+'</section>';
-    return h+'</div>'}},
+    const d=today();
+    const [sessSnap,mineSnap,usSnap,rpSnap,allSessSnap,allAttSnap]=await Promise.all([
+      getDoc(doc(db,'practice_sessions',d)).catch(()=>null),
+      getDoc(doc(db,'attendance',d+'_'+U.uid)).catch(()=>null),
+      safeGet('users'),
+      safeGet('roster_players'),
+      P.role==='coach'?safeGet('practice_sessions'):Promise.resolve(null),
+      P.role==='coach'?safeGet('attendance'):Promise.resolve(null)
+    ]);
+    const session=sessSnap?.exists?.()?sessSnap.data():null;
+    const mine=mineSnap?.exists?.()?mineSnap.data():null;
+    const activeUsers=(usSnap?.docs||[]).map(x=>({id:x.id,...x.data()})).filter(u=>u.status==='active');
+    const num=Object.fromEntries([
+      ...(rpSnap?.docs||[]).map(x=>x.data()).filter(p=>p.name).map(p=>[p.name,p.num||'']),
+      ...activeUsers.filter(u=>u.name).map(u=>[u.name,u.num||''])
+    ]);
+    const sessions=(allSessSnap?.docs||[]).map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    const allAtt=(allAttSnap?.docs||[]).map(x=>({id:x.id,...x.data()}));
+    const list=P.role==='coach'?allAtt.filter(a=>a.date===d).map(a=>({
+      ...a,num:num[a.name]||'',t:a.ts?.toDate?.()
+    })).sort((a,b)=>(a.t||0)-(b.t||0)):null;
+    return {d,session,mine,list,activeUsers,num,sessions,allAtt};
+  },
+  html({d,session,mine,list,activeUsers,num,sessions,allAtt}){
+    const isCo=P?.role==='coach';
+    const preCode=URL_CI&&URL_CI.date===d?URL_CI.code:'';
+    const nowM=timeToMin(nowHm());
+    const startM=session?timeToMin(session.startTime):null;
+    const endM=session?timeToMin(session.endTime):null;
+    const isEnded=session&&endM!==null&&nowM>endM;
+    const isLateNow=session&&startM!==null&&nowM>startM&&!isEnded;
+
+    let playerCard=`<section class="card" style="flex:1 1 340px;max-width:520px" aria-label="簽到">
+      <p class="d">${md(d)}（${wd(d)}）｜現在時間 ${nowHm()}</p>
+      <h2 style="font-size:22px">${esc(P.name)}${P.num?` <span class="d" style="font-weight:400">#${esc(P.num)}</span>`:''}</h2>`;
+
+    if(!session){
+      playerCard+=`<p class="ok" style="background:var(--bg);color:var(--dim);border:1px solid var(--line)">今日未設定練球，不需簽到。</p>
+        <div class="bar"><button class="btn pri" data-a="tab" data-v="stats">直接去看數據</button><button class="btn sm" data-a="tab" data-v="prep">去備忘／測驗</button></div>`;
+    }else if(mine){
+      const stTxt=mine.status==='leave'?`已請假（理由：${esc(mine.reason||'未填')}）`
+        :mine.status==='late'?`已簽到・遲到（${mine.lateMin?`遲到 ${mine.lateMin} 分鐘`:'超過集合時間'}）`
+        :`已準時簽到`;
+      const cls=mine.status==='leave'?'ok':mine.status==='late'?'tag w':'ok';
+      playerCard+=`<p class="${cls}">${stTxt}${mine.ts?.toDate?' '+hm(mine.ts.toDate()):''}</p>
+        <p class="d s">今日練球時間：${esc(session.startTime||'未設')} ～ ${esc(session.endTime||'未設')}</p>`;
+    }else{
+      playerCard+=`<p class="s"><strong>今日練球：</strong>集合 <strong>${esc(session.startTime||'—')}</strong> ｜ 結束 <strong>${esc(session.endTime||'—')}</strong></p>`;
+      if(isEnded){
+        playerCard+=`<p class="tag w">已超過練習結束時間，無法再簽到（若未請假將記為無故缺席）</p>`;
+      }else{
+        playerCard+=isLateNow?`<p class="tag w">已超過集合時間，現在簽到將標記為「遲到」</p>`:'';
+        if(session.requireCode){
+          playerCard+=`<label style="display:flex;flex-direction:column;gap:4px">現場簽到碼（或掃教練的 QR Code 自動帶入）<input id="ci_code" placeholder="輸入 5 碼簽到碼" value="${esc(preCode)}" style="text-transform:uppercase;letter-spacing:2px;font-weight:700"></label>`;
+        }
+        playerCard+=`<button class="btn pri big" data-a="ci">${isLateNow?'補簽到（遲到）':'現場簽到'}</button>`;
+      }
+      playerCard+=`<hr style="border:0;border-top:1px solid var(--line);width:100%">
+        <h3 style="margin:0">無法到場？點此請假</h3>
+        <div class="bar"><input id="lv_reason" placeholder="請假理由（如：上課、身體不適、返家）" style="flex:1;min-width:180px"><button class="btn sm" data-a="ci_leave">送出請假</button></div>`;
+    }
+    playerCard+=`</section>`;
+
+    let coachToday='',coachSetup='',coachSummary='';
+    if(isCo){
+      const qrUrl=session?.code?`${location.origin}${location.pathname}?ci_date=${encodeURIComponent(d)}&ci_code=${encodeURIComponent(session.code)}`:'';
+      const qrImg=qrUrl?`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrUrl)}`:'';
+      coachSetup=`<section class="card" style="flex:1 1 360px" aria-label="教練設定練球日與簽到碼">
+        <h2>設定練球日與現場驗證</h2>
+        <div class="bar">
+          <label class="s">日期<input id="ps_date" type="date" value="${d}"></label>
+          <label class="s">集合時間<input id="ps_start" type="time" value="${esc(session?.startTime||'06:00')}"></label>
+          <label class="s">結束時間<input id="ps_end" type="time" value="${esc(session?.endTime||'08:30')}"></label>
+        </div>
+        <label class="s" style="cursor:pointer"><input type="checkbox" id="ps_req"${session?.requireCode!==false?' checked':''}> 需輸入現場簽到碼／掃 QR Code 才可簽到</label>
+        <div class="bar">
+          <button class="btn pri sm" data-a="ps_save">儲存／開啟該日點名</button>
+          <button class="btn acc sm" data-a="ps_gen">產生新簽到碼 & QR Code</button>
+          ${session?`<button class="btn sm" data-a="ps_del" data-id="${d}">取消今日練球</button>`:''}
+        </div>
+        ${session?.code?`<div class="bar" style="align-items:center;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px">
+          <img src="${qrImg}" alt="今日簽到 QR Code" width="120" height="120" style="border-radius:8px;background:#fff;padding:4px">
+          <div><p class="d s">現場簽到碼：</p><p style="font-size:28px;font-weight:800;letter-spacing:3px;color:var(--pri)">${esc(session.code)}</p><p class="d s">隊員掃左側 QR Code 會自動帶入此亂碼</p></div>
+        </div>`:''}
+      </section>`;
+
+      const todayList=(list||[]).map(r=>{
+        const badge=r.status==='leave'?`<span class="tag">請假：${esc(r.reason||'')}</span>`
+          :r.status==='late'?`<span class="tag w">遲到 ${r.lateMin||''}分</span>`
+          :`<span class="tag">準時</span>`;
+        return `<li><span class="d">${r.num?'#'+esc(r.num):''}</span><span>${esc(r.name)}</span>${badge}<span class="d num">${r.t?hm(r.t):''}</span></li>`;
+      }).join('');
+      coachToday=`<section class="card" style="flex:2 1 320px" aria-label="今日點名狀況"><div class="row"><h2>今日點名明細</h2><span class="d">${(list||[]).length} 筆紀錄</span></div>`+
+        ((list||[]).length?`<ul class="list">${todayList}</ul>`:'<p class="empty">今日還沒有人簽到或請假。</p>')+'</section>';
+
+      const inRangeSess=sessions.filter(s=>s.date>=ATT_FROM&&s.date<=ATT_TO);
+      const sumRows=activeUsers.map(u=>{
+        let onTime=0,late=0,leave=0,absent=0;
+        const leaveDetails=[];
+        inRangeSess.forEach(s=>{
+          const rec=allAtt.find(a=>a.date===s.date&&a.uid===u.id);
+          if(rec){
+            if(rec.status==='leave'){leave++;leaveDetails.push(`${md(s.date)}(${rec.reason||'請假'})`)}
+            else if(rec.status==='late')late++;
+            else onTime++;
+          }else{
+            const ended=s.date<d||(s.date===d&&timeToMin(s.endTime)!==null&&nowM>timeToMin(s.endTime));
+            if(ended)absent++;
+          }
+        });
+        return `<tr><td class="l d">${u.num?'#'+esc(u.num):''}</td><td class="l">${esc(u.name)}</td><td>${onTime}</td><td style="${late?'color:var(--warn-fg);font-weight:700':''}">${late}</td><td>${leave}${leaveDetails.length?`<div class="d s">${esc(leaveDetails.join('、'))}</div>`:''}</td><td style="${absent?'color:var(--acc);font-weight:700':''}">${absent}</td></tr>`;
+      }).join('');
+
+      coachSummary=`<section class="card" aria-label="出缺席統整表">
+        <div class="row"><h2>出缺席統整表（區間內共 ${inRangeSess.length} 次練球）</h2><div class="bar"><label class="s">起<input id="att_from" type="date" value="${ATT_FROM}"></label><label class="s">迄<input id="att_to" type="date" value="${ATT_TO}"></label></div></div>
+        <p class="d s">「有請假」與「無故缺席」已分開統計；超過集合時間簽到自動標記「遲到」，練球結束後仍未簽到且未請假自動計入「無故缺席」。</p>
+        ${inRangeSess.length?`<div class="sc"><table><thead><tr><th class="l">背號</th><th class="l">球員</th><th>準時</th><th>遲到</th><th>有請假（含理由）</th><th>無故缺席</th></tr></thead><tbody>${sumRows}</tbody></table></div>`:'<p class="empty">這個日期區間還沒有設定過練球日。</p>'}
+      </section>`;
+    }
+
+    return `<div style="display:flex;flex-direction:column;gap:20px"><div class="cols">${playerCard}${coachSetup}</div>${coachToday}${coachSummary}</div>`;
+  }},
 
 roster:{
   async load(){
@@ -743,13 +854,7 @@ const A={
   async reset(){
     const email=$('#em').value.trim();
     if(!email)return log('請先輸入註冊時使用的 Email');
-    try{
-      await sendPasswordResetEmail(auth,email,{
-        url:`${location.origin}/`,
-        handleCodeInApp:false
-      });
-      log('密碼重設連結已寄出，請查看信箱（含垃圾郵件）')
-    }
+    try{await sendPasswordResetEmail(auth,email);log('密碼重設連結已寄出，請查看信箱（含垃圾郵件）')}
     catch(x){log(msg(x))}},
   async reg(){
     const n=$('#nm').value.trim();if(!n)return log('請填寫姓名');
@@ -759,7 +864,56 @@ const A={
       await setDoc(doc(db,'users',c.user.uid),p);U=c.user;P=p;log('註冊完成，等待教練核准')}
     catch(x){log(msg(x))}
     busy=0;render()},
-  async ci(){const d=today();await setDoc(doc(db,'attendance',d+'_'+U.uid),{uid:U.uid,name:P.name,date:d,ts:serverTimestamp()});log('簽到完成');render()},
+  async ci(){
+    const d=today();
+    const sSnap=await getDoc(doc(db,'practice_sessions',d));
+    if(!sSnap.exists())return log('今日未設定練球，不需簽到');
+    const sess=sSnap.data();
+    const nowM=timeToMin(nowHm()),startM=timeToMin(sess.startTime),endM=timeToMin(sess.endTime);
+    if(endM!==null&&nowM>endM)return log('已超過練習結束時間，無法再簽到');
+    if(sess.requireCode!==false){
+      const inp=($('#ci_code')?.value||'').trim().toUpperCase();
+      if(!inp||inp!==String(sess.code||'').toUpperCase())return log('現場簽到碼不正確，請重新確認或掃描現場 QR Code');
+    }
+    const isLate=startM!==null&&nowM>startM;
+    const lateMin=isLate?(nowM-startM):0;
+    await setDoc(doc(db,'attendance',d+'_'+U.uid),{
+      uid:U.uid,name:P.name,date:d,status:isLate?'late':'on_time',lateMin,reason:'',ts:serverTimestamp()
+    });
+    if(URL_CI){URL_CI=null;history.replaceState({},'',location.pathname)}
+    log(isLate?`已補簽到（遲到 ${lateMin} 分鐘）`:'準時簽到完成');
+    render()},
+  async ci_leave(){
+    const d=today(),reason=($('#lv_reason')?.value||'').trim();
+    if(!reason)return log('請填寫請假理由');
+    await setDoc(doc(db,'attendance',d+'_'+U.uid),{
+      uid:U.uid,name:P.name,date:d,status:'leave',lateMin:0,reason,ts:serverTimestamp()
+    });
+    log('已送出今日請假');render()},
+  async ps_save(){
+    if(P?.role!=='coach')return log('只有教練可以設定練球日');
+    const date=$('#ps_date')?.value||today();
+    const startTime=$('#ps_start')?.value||'06:00';
+    const endTime=$('#ps_end')?.value||'08:30';
+    const requireCode=!!$('#ps_req')?.checked;
+    const prev=(await getDoc(doc(db,'practice_sessions',date))).data();
+    const code=prev?.code||genCode();
+    await setDoc(doc(db,'practice_sessions',date),{date,startTime,endTime,requireCode,code,ts:serverTimestamp()});
+    log(`已儲存 ${date} 練球設定（${startTime}～${endTime}）`);render()},
+  async ps_gen(){
+    if(P?.role!=='coach')return log('只有教練可以產生簽到碼');
+    const date=$('#ps_date')?.value||today();
+    const startTime=$('#ps_start')?.value||'06:00';
+    const endTime=$('#ps_end')?.value||'08:30';
+    const requireCode=!!$('#ps_req')?.checked;
+    const code=genCode();
+    await setDoc(doc(db,'practice_sessions',date),{date,startTime,endTime,requireCode,code,ts:serverTimestamp()});
+    log(`已產生新簽到碼：${code}`);render()},
+  async ps_del(d){
+    if(P?.role!=='coach')return log('只有教練可以取消練球日');
+    if(!confirm(`確定要取消 ${d.id} 的練球點名？`))return;
+    await deleteDoc(doc(db,'practice_sessions',d.id));
+    log('已取消該日練球點名');render()},
   ap(d){return upd(d.id,{status:'active'},'已核准')},
   pr(d){if(d.id===U.uid||confirm('確定要把這位球員升為教練？'))return upd(d.id,{role:'coach',status:'active'},'已升為教練')},
   dm(d){if(d.id===U.uid&&!confirm('確定要把自己的身分降為球員？降為後將無法進入教練管理分頁，需由其他教練改回。'))return;if(d.id!==U.uid&&!confirm('確定要把這位教練降為球員？'))return;return upd(d.id,{role:'player'},'已降為球員')},
@@ -1268,6 +1422,8 @@ function download(blob,name){const u=URL.createObjectURL(blob),a=document.create
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)Promise.resolve(A[b.dataset.a](b.dataset,b)).catch(x=>log(msg(x)))});
 document.addEventListener('change',e=>{
   if(e.target.id==='ld'&&e.target.value){LD=e.target.value;render()}
+  if(e.target.id==='att_from'){ATT_FROM=e.target.value;paint()}
+  if(e.target.id==='att_to'){ATT_TO=e.target.value;paint()}
   if(e.target.id==='pfrom'){PF=e.target.value;paint()}
   if(e.target.id==='pto'){PT=e.target.value;paint()}
   if(e.target.id==='ptarget'){PTARGET=e.target.value;paint()}
