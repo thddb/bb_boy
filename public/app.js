@@ -298,7 +298,7 @@ roster:{
       return `<tr><td class="l d">${u.num?'#'+esc(u.num):''}</td><td class="l">${esc(u.name)}${me?' <span class="d s">（你）</span>':''}</td><td class="l">${(u.pos||[]).join('、')||'<span class="d">未設定</span>'}</td><td class="l">${u.role==='coach'?'教練':'球員'}${u.wantCoach&&u.role!=='coach'?'<span class="d">（申請教練）</span>':''}</td><td class="l">${u.status==='pending'?'<span class="tag w">待核准</span>':'<span class="tag">已加入</span>'}</td><td class="l"><div class="bar">${!isCo?'<span class="d s">僅教練可管理</span>':b('ed',u.id,'背號／位置／警戒')+(u.status==='pending'?b('ap',u.id,'核准'):'')+(u.role==='coach'?b('dm',u.id,'降為球員'):b('pr',u.id,'升為教練'))+(me?'':b('rm',u.id,'移除'))}</div></td></tr>`;
     }).join('');
     const regNames=new Set(users.filter(u=>u.status==='active'&&u.name).map(u=>u.name));
-    const pRows=players.map(pl=>`<tr><td class="l d">${pl.num?'#'+esc(pl.num):''}</td><td class="l">${esc(pl.name)}${regNames.has(pl.name)?' <span class="tag w">已註冊帳號，可移除</span>':''}</td><td class="l">${(pl.pos||[]).join('、')||'<span class="d">未設定</span>'}</td><td class="l s">${pl.pitchCap||DEFAULT_PITCH_CAP} 球</td><td class="l">${isCo?`<button class="btn sm" data-a="pdel" data-id="${pl.id}">減少球員</button>`:'<span class="d s">僅教練可編輯</span>'}</td></tr>`).join('');
+    const pRows=players.map(pl=>`<tr><td class="l d">${pl.num?'#'+esc(pl.num):''}</td><td class="l">${esc(pl.name)}${regNames.has(pl.name)?' <span class="tag w">已註冊帳號，可移除</span>':''}</td><td class="l">${(pl.pos||[]).join('、')||'<span class="d">未設定</span>'}</td><td class="l s">${pl.pitchCap||DEFAULT_PITCH_CAP} 球</td><td class="l">${isCo?`<button class="btn sm" data-a="rpdel" data-id="${pl.id}">減少球員</button>`:'<span class="d s">僅教練可編輯</span>'}</td></tr>`).join('');
     const addPlayerCard=isCo?`<section class="card" aria-label="新增與減少球員"><h2>新增／減少目前球員（尚未註冊者）</h2><div class="bar"><input id="rpn" placeholder="球員姓名" style="width:150px"><input id="rpnum" inputmode="numeric" maxlength="3" placeholder="背號" style="width:90px"><label class="s">單場用球警戒 <input id="rppcap" type="number" min="15" max="200" value="${DEFAULT_PITCH_CAP}" style="width:76px"> 球</label></div><div class="chips">${POS.map(([k,n])=>`<label><input type="checkbox" name="rpp" value="${k}">${n} ${k}</label>`).join('')}</div><div class="bar"><button class="btn acc" data-a="rpadd">新增球員</button></div>${players.length?`<div class="sc"><table><thead><tr><th class="l">背號</th><th class="l">姓名</th><th class="l">守備位置</th><th class="l">單場警戒</th><th class="l">操作</th></tr></thead><tbody>${pRows}</tbody></table></div>`:'<p class="empty">目前沒有額外登錄的球員名單。</p>'}</section>`:'';
     return `<div style="display:flex;flex-direction:column;gap:20px"><section class="card"><div class="row"><h2>帳號與身分管理</h2></div><div class="sc"><table><thead><tr><th class="l">背號</th><th class="l">姓名</th><th class="l">守備位置</th><th class="l">身分</th><th class="l">狀態</th><th class="l"></th></tr></thead><tbody>${rows}</tbody></table></div></section>${addPlayerCard}</div>`;
   }
@@ -581,7 +581,16 @@ const A={
   ap(d){return upd(d.id,{status:'active'},'已核准')},pr(d){return upd(d.id,{role:'coach',status:'active'},'已升教練')},dm(d){return upd(d.id,{role:'player'},'已降球員')},
   async rm(d){await deleteDoc(doc(db,'users',d.id));render()},ed(d){EDIT=d.id;paint()},ecl(){EDIT=null;paint()},
   async esv(d){await updateDoc(doc(db,'users',d.id),{num:$('#en').value.trim(),pitchCap:+$('#epcap')?.value||DEFAULT_PITCH_CAP,pos:$$('[name=ep]:checked').map(x=>x.value)});EDIT=null;render()},
-  async rpadd(){if(P?.role!=='coach')return log('僅教練可新增球員');await setDoc(doc(db,'roster_players','rp_'+Date.now()),{name:$('#rpn').value.trim(),num:$('#rpnum').value.trim(),pitchCap:+$('#rppcap')?.value||DEFAULT_PITCH_CAP,pos:$$('[name=rpp]:checked').map(x=>x.value),ts:serverTimestamp()});render()},
+  async rpadd(){
+    if(P?.role!=='coach')return log('僅教練可新增球員');
+    const name=$('#rpn')?.value?.trim();
+    if(!name)return log('請輸入球員姓名');
+    await setDoc(doc(db,'roster_players','rp_'+Date.now()),{name,num:$('#rpnum')?.value?.trim()||'',pitchCap:+$('#rppcap')?.value||DEFAULT_PITCH_CAP,pos:$$('[name=rpp]:checked').map(x=>x.value),ts:serverTimestamp()});
+    log('已新增球員');render()},
+  async rpdel(d){
+    if(P?.role!=='coach')return log('僅教練可減少球員');
+    await deleteDoc(doc(db,'roster_players',d.id));
+    log('已移除球員');render()},
   async pdel(d){if(P?.role!=='coach')return log('僅教練可刪除');await deleteDoc(doc(db,'pitching_stats',d.id));log('已刪除投手');render()},
   pbp_scope(d){PBP_SCOPE=d.v;paint()},pbp_filter(d){PBP_FILTER=d.v;paint()},
   pbp_del(d){const innObj=LIVE.innings.find(x=>x.inn===+d.inn);if(!innObj)return;removePbpById(innObj,d.id);saveLiveDraft();paint()},
@@ -690,11 +699,21 @@ const A={
     log('已新增投手紀錄');render()},
   ped(d){EP_ID=d.id;paint()},pcl(){EP_ID=null;paint()},
   async psv(d){if(P?.role!=='coach')return log('僅教練可修改');const ipRaw=parseFloat($('#ep_ip').value)||0,outs=ip2outs(ipRaw),er=+$('#ep_er').value||0;await updateDoc(doc(db,'pitching_stats',d.id),{date:$('#ep_d').value,res:$('#ep_res').value||'',ip:ipRaw,outs,pitches:+$('#ep_pit').value||0,er,bb:+$('#ep_bb').value||0,so:+$('#ep_so').value||0,era:calcEra(er,outs)});EP_ID=null;log('已更新投手');render()},
-  async gadd(){if(P?.role!=='coach')return log('僅教練可新增打擊紀錄');const player=$('#gn').value.trim(),date=$('#gd').value,opp=$('#go').value.trim();await setDoc(doc(db,'games',[date,opp,player,Date.now()].join('_')),{player,date,opp,AB:+$('#gab').value||0,H:+$('#gh').value||0,D2:0,D3:0,HR:+$('#ghr').value||0,RBI:+$('#grbi').value||0,BB:+$('#gbb').value||0,SO:+$('#gso').value||0,SF:0});log('已新增打擊紀錄');render()},
+  async gadd(){
+    if(P?.role!=='coach')return log('僅教練可新增打擊紀錄');
+    const player=$('#gn')?.value?.trim(),date=$('#gd')?.value,opp=$('#go')?.value?.trim()||'';
+    if(!player||!date)return log('請選球員與日期');
+    await setDoc(doc(db,'games',[date,opp,player,Date.now()].join('_')),{player,date,opp,AB:+$('#gab').value||0,H:+$('#gh').value||0,D2:0,D3:0,HR:+$('#ghr').value||0,RBI:+$('#grbi').value||0,BB:+$('#gbb').value||0,SO:+$('#gso').value||0,SF:0});
+    log('已新增打擊紀錄');render()},
   ged(d){EG_ID=d.id;paint()},gcl(){EG_ID=null;paint()},
   async gsv(d){if(P?.role!=='coach')return log('僅教練可修改');const r=C.g.find(x=>x._id===d.id);if(!r)return;await updateDoc(doc(db,'games',r._id),{date:$('#eg_d').value,opp:$('#eg_o').value.trim(),AB:+$('#eg_ab').value||0,H:+$('#eg_h').value||0,D2:+$('#eg_d2').value||0,D3:+$('#eg_d3').value||0,HR:+$('#eg_hr').value||0,RBI:+$('#eg_rbi').value||0,BB:+$('#eg_bb').value||0,SO:+$('#eg_so').value||0,SF:+$('#eg_sf').value||0});EG_ID=null;log('已更新打擊');render()},
   async gdel(d){if(P?.role!=='coach')return log('僅教練可刪除');await deleteDoc(doc(db,'games',d.id));log('已刪除打擊');render()},
-  async fadd(){if(P?.role!=='coach')return log('僅教練可新增守備');const player=$('#fn')?.value?.trim(),date=$('#fd')?.value;if(!player||!date)return log('請選球員與日期');await setDoc(doc(db,'fielding_stats',[date,player,Date.now()].join('_')),{player,date,opp:$('#fo')?.value?.trim()||'',pos:$('#fpos')?.value?.trim()||'',PO:+$('#fpo')?.value||0,A:+$('#fa')?.value||0,E:+$('#fe')?.value||0,ts:serverTimestamp()});log('已新增守備');render()},
+  async fadd(){
+    if(P?.role!=='coach')return log('僅教練可新增守備');
+    const player=$('#fn')?.value?.trim(),date=$('#fd')?.value;
+    if(!player||!date)return log('請選球員與日期');
+    await setDoc(doc(db,'fielding_stats',[date,player,Date.now()].join('_')),{player,date,opp:$('#fo')?.value?.trim()||'',pos:$('#fpos')?.value?.trim()||'',PO:+$('#fpo')?.value||0,A:+$('#fa')?.value||0,E:+$('#fe')?.value||0,ts:serverTimestamp()});
+    log('已新增守備');render()},
   fed(d){EF_ID=d.id;paint()},fcl(){EF_ID=null;paint()},
   async fsv(d){if(P?.role!=='coach')return log('僅教練可修改');await updateDoc(doc(db,'fielding_stats',d.id),{date:$('#ef_d').value,opp:$('#ef_o').value.trim(),pos:$('#ef_pos').value.trim(),PO:+$('#ef_po').value||0,A:+$('#ef_a').value||0,E:+$('#ef_e').value||0});EF_ID=null;log('已更新守備');render()},
   async fdel(d){if(P?.role!=='coach')return log('僅教練可刪除');await deleteDoc(doc(db,'fielding_stats',d.id));log('已刪除守備');render()},
