@@ -1,5 +1,5 @@
-:root{--bg:#F4F5F2;--card:#fff;--fg:#1B2430;--dim:#5B6573;--line:#DADFE5;--soft:#EEF0F2;--pri:#1F3A5F;--on-pri:#fff;--sel:#E8EEF6;--acc:#E07A2E;--on-acc:#1B2430;--ok-bg:#E6F3EA;--ok-fg:#1E5B34;--warn-bg:#FBE9DD;--warn-fg:#8A3A12}
-[data-theme=dark]{--bg:#10151C;--card:#18202A;--fg:#E4E8EC;--dim:#9AA5B2;--line:#2C3643;--soft:#212A35;--pri:#9DBFE8;--on-pri:#0E1825;--sel:#22344B;--ok-bg:#173322;--ok-fg:#A6DDB6;--warn-bg:#3A2317;--warn-fg:#F4BC97;color-scheme:dark}
+:root{--bg:#F4F5F2;--card:#fff;--fg:#1B2430;--dim:#5B6573;--line:#DADFE5;--soft:#EEF0F2;--pri:#1F3A5F;--on-pri:#fff;--sel:#E8EEF6;--acc:#E07A2E;--on-acc:#1B2430;--ok-bg:#E6F3EA;--ok-fg:#1E5B34;--warn-bg:#FBE9DD;--warn-fg:#8A3A12;--bad-bg:#FBE3E3;--bad-fg:#A31D1D}
+[data-theme=dark]{--bg:#10151C;--card:#18202A;--fg:#E4E8EC;--dim:#9AA5B2;--line:#2C3643;--soft:#212A35;--pri:#9DBFE8;--on-pri:#0E1825;--sel:#22344B;--ok-bg:#173322;--ok-fg:#A6DDB6;--warn-bg:#3A2317;--warn-fg:#F4BC97;--bad-bg:#3D1A1A;--bad-fg:#F5A3A3;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 "Noto Sans TC",system-ui,-apple-system,"Microsoft JhengHei",sans-serif}
 #app{max-width:1440px;margin:0 auto;padding:24px 24px 96px;display:flex;flex-direction:column;gap:20px}
@@ -42,6 +42,9 @@ label{display:inline-flex;align-items:center;gap:8px}
 .pill-note{font-size:13px;color:var(--dim);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
 .empty{padding:20px 12px;text-align:center;color:var(--dim);font-size:14px;border:1px dashed var(--line);border-radius:8px}
 .ok{padding:12px;border-radius:10px;background:var(--ok-bg);color:var(--ok-fg);text-align:center}
+.bad{padding:12px;border-radius:10px;background:var(--bad-bg);color:var(--bad-fg);text-align:center}
+.btn.qz-ok,.btn.qz-ok:hover{background:var(--ok-bg);border-color:var(--ok-fg);color:var(--ok-fg);font-weight:700}
+.btn.qz-bad,.btn.qz-bad:hover{background:var(--bad-bg);border-color:var(--bad-fg);color:var(--bad-fg);font-weight:700}
 .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--ok-bg);color:var(--ok-fg);white-space:nowrap}
 .tag.w{background:var(--warn-bg);color:var(--warn-fg)}
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
