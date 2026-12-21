@@ -26,11 +26,12 @@ const DEFAULT_PITCH_CAP=75;
 let U,P,tab='checkin',mode='login',busy=0,LD=today(),C=null,RT=0,EDIT=null;
 let SF='all',SK='ops',SD=-1,TR=null,TM='avg';
 let PF='',PT='',PTARGET='',GAME_VIEW=null,ONLY_THIS_GAME=false,EDIT_GSUM=false;
-let EP_ID=null,EG_ID=null,EF_ID=null;
+let EP_ID=null,EG_ID=null,EF_ID=null,EN_ID=null;
 let LIVE=null,PBP_SCOPE='inn',PBP_FILTER='all';
 let ATT_FROM=shiftDays(today(),-30),ATT_TO=today();
 let URL_CI=(()=>{const p=new URLSearchParams(location.search);return p.get('ci_code')?{date:p.get('ci_date')||today(),code:p.get('ci_code')}:null})();
 const genCode=()=>{const s='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let o='';for(let i=0;i<5;i++)o+=s[Math.floor(Math.random()*s.length)];return o};
+const genPbpId=()=>'pbp_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
 const timeToMin=hmStr=>{if(!hmStr||!hmStr.includes(':'))return null;const [h,m]=hmStr.split(':').map(Number);return h*60+m};
 const nowHm=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
 
@@ -153,6 +154,10 @@ function syncBatOrderFromStarters(L){
   const ix=L.batOrder.indexOf(L.curBat?.player);
   L.batIdx=ix>=0?ix:0;
   L.curBat.player=L.batOrder[L.batIdx];
+}
+function removePbpById(innObj,pbpId){
+  if(!innObj||!pbpId)return;
+  innObj.timeline=(innObj.timeline||[]).filter(it=>it.id!==pbpId);
 }
 function formatGameReport(gm){
   const date=gm.date||today(),opp=gm.opp||'對手',inns=gm.inningsCount||1;
@@ -356,7 +361,7 @@ live:{
 
     const rawItems=PBP_SCOPE==='all'?L.innings.flatMap(x=>(x.timeline||[]).map(it=>({...it,inn:x.inn}))) :(cur.timeline||[]).map(it=>({...it,inn:cur.inn}));
     const filteredItems=rawItems.filter(it=>PBP_FILTER==='run'?(it.runs||0)>0:PBP_FILTER==='all'?true:it.tag===PBP_FILTER).reverse();
-    const pbpBar=`<section class="card" aria-label="職棒風逐局時間軸"><div class="row"><h2>逐局文字轉播（Play-by-Play）</h2><div class="bar"><button class="btn pill${PBP_SCOPE==='inn'?' on':''}" data-a="pbp_scope" data-v="inn">第 ${cur.inn} 局</button><button class="btn pill${PBP_SCOPE==='all'?' on':''}" data-a="pbp_scope" data-v="all">全局</button></div></div><div class="bar">${[['all','全部'],['run','得分'],['hit','安打'],['k','三振'],['sub','換人']].map(([k,t])=>`<button class="btn pill${PBP_FILTER===k?' on':''}" data-a="pbp_filter" data-v="${k}">${t}</button>`).join('')}</div>${filteredItems.length?`<ul class="list">${filteredItems.map(it=>`<li style="gap:12px;align-items:center">${baseDiamondSvg(it.bases,54)}${countDots(it.balls||0,it.strikes||0,it.outs||0)}<div style="flex:1;min-width:180px"><div><span class="tag">${it.inn}局・${esc(it.badge||'紀錄')}</span> <strong>${esc(it.title||'')}</strong></div><div class="d s">${esc(it.desc||'')}</div></div><div class="num" style="font-weight:700;white-space:nowrap">我 ${it.ourRuns??0} : ${it.oppRuns??0} 敵</div></li>`).join('')}</ul>`:'<p class="empty">這個篩選條件下還沒有紀錄。</p>'}</section>`;
+    const pbpBar=`<section class="card" aria-label="職棒風逐局時間軸"><div class="row"><h2>逐局文字轉播（Play-by-Play）</h2><div class="bar"><button class="btn pill${PBP_SCOPE==='inn'?' on':''}" data-a="pbp_scope" data-v="inn">第 ${cur.inn} 局</button><button class="btn pill${PBP_SCOPE==='all'?' on':''}" data-a="pbp_scope" data-v="all">全局</button></div></div><div class="bar">${[['all','全部'],['run','得分'],['hit','安打'],['k','三振'],['sub','換人']].map(([k,t])=>`<button class="btn pill${PBP_FILTER===k?' on':''}" data-a="pbp_filter" data-v="${k}">${t}</button>`).join('')}</div>${filteredItems.length?`<ul class="list">${filteredItems.map(it=>`<li style="gap:12px;align-items:center">${baseDiamondSvg(it.bases,54)}${countDots(it.balls||0,it.strikes||0,it.outs||0)}<div style="flex:1;min-width:180px"><div><span class="tag">${it.inn}局・${esc(it.badge||'紀錄')}</span> <strong>${esc(it.title||'')}</strong></div><div class="d s">${esc(it.desc||'')}</div></div><div class="num" style="font-weight:700;white-space:nowrap">我 ${it.ourRuns??0} : ${it.oppRuns??0} 敵</div>${it.id?`<button class="btn sm" data-a="pbp_del" data-inn="${it.inn}" data-id="${esc(it.id)}">刪除</button>`:''}</li>`).join('')}</ul>`:'<p class="empty">這個篩選條件下還沒有紀錄。</p>'}</section>`;
 
     const baseControlCard=`<section class="card" aria-label="壘包狀態與手動微調"><div class="row"><h2>目前壘包與出局數（打席自動算・可手動微調）</h2><div class="bar"><button class="btn sm" data-a="lv_base_toggle" data-v="3">${L.bases[3]?'● 三壘有人':'○ 三壘空'}</button><button class="btn sm" data-a="lv_base_toggle" data-v="2">${L.bases[2]?'● 二壘有人':'○ 二壘空'}</button><button class="btn sm" data-a="lv_base_toggle" data-v="1">${L.bases[1]?'● 一壘有人':'○ 一壘空'}</button><button class="btn sm" data-a="lv_base_clr">清空壘包</button><button class="btn sm" data-a="lv_out_cycle">出局數 +1（現 ${L.outs}/3）</button></div></div><div class="bar" style="align-items:center">${baseDiamondSvg(L.bases,82)}<span class="s">點上方按鈕可手動亮／滅一、二、三壘；記打席時會自動推進、擠壘得分與清壘。</span><span class="tag">比數：我方 ${L.ourRuns} ： ${L.oppRuns} 對手</span></div></section>`;
 
@@ -521,7 +526,12 @@ prep:{
     const isCo=P?.role==='coach',totalQ=QUIZ_BANK.length;
     const q=QUIZ_BANK[Math.min(QUIZ_IDX,Math.max(0,totalQ-1))];
     const quizCard=!totalQ?'<p class="empty">無題目</p>':QUIZ_DONE?`<section class="card"><h2>成績 ${QUIZ_RECORDS.filter(r=>r.correct).length}/${QUIZ_RECORDS.length}</h2><button class="btn pri" data-a="qz_restart">再測一次</button></section>`:`<section class="card"><h2>第 ${QUIZ_IDX+1}/${totalQ} 題：${esc(q.q)}</h2>${(q.opts||[]).map((t,i)=>`<button class="btn sm" style="display:block;width:100%;margin:6px 0" data-a="qz_pick" data-v="${i}">${['A','B','C'][i]}. ${esc(t)}</button>`).join('')}${QUIZ_ANS!==null?`<p class="ok">${esc(q.exp||'')}</p><button class="btn pri sm" data-a="qz_next">下一題</button>`:''}</section>`;
-    return `<div style="display:flex;flex-direction:column;gap:20px">${quizCard}${isCo?'<section class="card"><button class="btn acc sm" data-a="qz_ai_gen">AI 生成題目</button></section>':''}<section class="card"><h2>備忘</h2><ul class="list">${notes.map(n=>`<li><strong>${esc(n.title||'')}</strong>：${esc(n.body||'')}</li>`).join('')}</ul></section></div>`;
+    const noteItems=notes.map(n=>{
+      if(EN_ID===n.id)return `<li><div class="bar" style="flex:1;flex-wrap:wrap"><input id="ent_title" value="${esc(n.title||'')}" placeholder="標題" style="width:180px"><input id="ent_body" value="${esc(n.body||'')}" placeholder="內容" style="flex:1;min-width:180px"><button class="btn pri sm" data-a="nt_sv" data-id="${esc(n.id)}">儲存</button><button class="btn sm" data-a="nt_cl">取消</button></div></li>`;
+      return `<li><span style="flex:1"><strong>${esc(n.title||'')}</strong>：${esc(n.body||'')}</span>${isCo?`<div class="bar"><button class="btn sm" data-a="nt_ed" data-id="${esc(n.id)}">修改</button><button class="btn sm" data-a="nt_del" data-id="${esc(n.id)}">刪除</button></div>`:''}</li>`;
+    }).join('');
+    const noteCard=`<section class="card"><h2>備忘</h2>${isCo?`<div class="bar"><input id="nt_title" placeholder="標題（如：本週集合時間）" style="width:180px"><input id="nt_body" placeholder="內容" style="flex:1;min-width:200px"><button class="btn acc sm" data-a="nt_add">新增備忘</button></div>`:''}${notes.length?`<ul class="list">${noteItems}</ul>`:'<p class="empty">尚無備忘錄。</p>'}</section>`;
+    return `<div style="display:flex;flex-direction:column;gap:20px">${quizCard}${isCo?'<section class="card"><button class="btn acc sm" data-a="qz_ai_gen">AI 生成題目</button></section>':''}${noteCard}</div>`;
   }
 }
 };
@@ -550,7 +560,7 @@ async function render(){
 function paint(){$('#main').innerHTML=V[tab].html(C)}
 
 const A={
-  tab(d){tab=d.v;EDIT=null;EP_ID=null;EG_ID=null;EF_ID=null;QUIZ_EDIT_ID=null;EDIT_GSUM=false;render()},
+  tab(d){tab=d.v;EDIT=null;EP_ID=null;EG_ID=null;EF_ID=null;EN_ID=null;QUIZ_EDIT_ID=null;EDIT_GSUM=false;render()},
   th(){const t=dark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('th',t)}catch{}shell();if(C&&U&&P?.status==='active')paint()},
   lo(){signOut(auth)},mode(d){mode=d.v;render()},
   async login(){await signInWithEmailAndPassword(auth,$('#em').value.trim(),$('#pw').value)},
@@ -574,6 +584,7 @@ const A={
   async rpadd(){if(P?.role!=='coach')return log('僅教練可新增球員');await setDoc(doc(db,'roster_players','rp_'+Date.now()),{name:$('#rpn').value.trim(),num:$('#rpnum').value.trim(),pitchCap:+$('#rppcap')?.value||DEFAULT_PITCH_CAP,pos:$$('[name=rpp]:checked').map(x=>x.value),ts:serverTimestamp()});render()},
   async pdel(d){if(P?.role!=='coach')return log('僅教練可刪除');await deleteDoc(doc(db,'pitching_stats',d.id));log('已刪除投手');render()},
   pbp_scope(d){PBP_SCOPE=d.v;paint()},pbp_filter(d){PBP_FILTER=d.v;paint()},
+  pbp_del(d){const innObj=LIVE.innings.find(x=>x.inn===+d.inn);if(!innObj)return;removePbpById(innObj,d.id);saveLiveDraft();paint()},
   lv_base_toggle(d){const b=+d.v;LIVE.bases[b]=!LIVE.bases[b];saveLiveDraft();paint()},
   lv_base_clr(){LIVE.bases={1:false,2:false,3:false};saveLiveDraft();paint()},
   lv_out_cycle(){LIVE.outs=(LIVE.outs+1)%3;if(LIVE.outs===0)LIVE.bases={1:false,2:false,3:false};saveLiveDraft();paint()},
@@ -583,8 +594,8 @@ const A={
   lv_sadd(){const player=$('#lv_s_player')?.value;if(!player)return;LIVE.starters.push({order:$('#lv_s_ord')?.value||'',player,pos:$('#lv_s_pos')?.value||''});syncBatOrderFromStarters(LIVE);saveLiveDraft();paint()},
   lv_sdel(d){LIVE.starters.splice(+d.v,1);syncBatOrderFromStarters(LIVE);saveLiveDraft();paint()},
   async lv_load_lineup(){const s=await getDoc(doc(db,'lineups',LIVE.date||today()));if(!s.exists())return log('無陣容');const data=s.data();LIVE.starters=(data.order||[]).map((e,i)=>({order:String(i+1),player:e.name||'',pos:e.pos||''}));if(data.opp)LIVE.opp=data.opp;LIVE.batOrder=LIVE.starters.map(x=>x.player);LIVE.batIdx=0;if(LIVE.batOrder[0])LIVE.curBat.player=LIVE.batOrder[0];saveLiveDraft();log(`已載入 ${LIVE.starters.length} 位先發`);paint()},
-  lv_subadd(){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn),inPlayer=$('#lv_sub_in')?.value,outPlayer=$('#lv_sub_out')?.value,pos=$('#lv_sub_pos')?.value||'';cur.subs.push({inPlayer,outPlayer,pos});if(pos==='P'||outPlayer===cur.pit.pitcher){const pt=cur.pit,tot=pt.strikes+pt.balls+pt.fouls;if(pt.pitcher&&(tot>0||pt.outs>0||pt.er>0||pt.so>0))cur.pitLogs.push({...pt});cur.pit={pitcher:inPlayer,strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''}}cur.timeline.push({badge:'換人',tag:'sub',title:`${inPlayer} 換 ${outPlayer}`,desc:pos,bases:{...LIVE.bases},balls:0,strikes:0,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:0});saveLiveDraft();paint()},
-  lv_subdel(d){LIVE.innings.find(x=>x.inn===LIVE.curInn).subs.splice(+d.v,1);saveLiveDraft();paint()},
+  lv_subadd(){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn),inPlayer=$('#lv_sub_in')?.value,outPlayer=$('#lv_sub_out')?.value,pos=$('#lv_sub_pos')?.value||'';const pbpId=genPbpId();cur.subs.push({inPlayer,outPlayer,pos,pbpId});if(pos==='P'||outPlayer===cur.pit.pitcher){const pt=cur.pit,tot=pt.strikes+pt.balls+pt.fouls;if(pt.pitcher&&(tot>0||pt.outs>0||pt.er>0||pt.so>0))cur.pitLogs.push({...pt});cur.pit={pitcher:inPlayer,strikes:0,balls:0,fouls:0,outs:0,er:0,uer:0,bb:0,so:0,res:''}}cur.timeline.push({id:pbpId,badge:'換人',tag:'sub',title:`${inPlayer} 換 ${outPlayer}`,desc:pos,bases:{...LIVE.bases},balls:0,strikes:0,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:0});saveLiveDraft();paint()},
+  lv_subdel(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);const [rm]=cur.subs.splice(+d.v,1);removePbpById(cur,rm?.pbpId);saveLiveDraft();paint()},
   lv_pldel(d){LIVE.innings.find(x=>x.inn===LIVE.curInn).pitLogs.splice(+d.v,1);saveLiveDraft();paint()},
   lv_bp(d){LIVE.curBat.pitches.push(d.v);saveLiveDraft();paint()},
   lv_bp_undo(){LIVE.curBat.pitches.pop();saveLiveDraft();paint()},
@@ -596,33 +607,36 @@ const A={
     const balls=LIVE.curBat.pitches.filter(x=>x==='B').length,strikes=LIVE.curBat.pitches.filter(x=>x==='S').length;
     const adv=advanceBasesOnPlay(LIVE.bases,d.v,LIVE.outs,rbiInput);
     LIVE.bases=adv.nextBases;LIVE.outs=adv.nextOuts;LIVE.ourRuns+=adv.runs;
-    cur.batLogs.push({player,pitches:[...LIVE.curBat.pitches],rbi:adv.runs,oppPitName,oppPitNum,oppPitHand,...info});
-    cur.timeline.push({badge:'進攻',tag:info.tag,title:`${player}：${info.label}${adv.runs?` (+${adv.runs})`:''}`,desc:`對${handTag(oppPitHand)}投${oppPitName?' '+oppPitName:''}`,bases:{...LIVE.bases},balls,strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:adv.runs});
+    const pbpId=genPbpId();
+    cur.batLogs.push({player,pitches:[...LIVE.curBat.pitches],rbi:adv.runs,oppPitName,oppPitNum,oppPitHand,pbpId,...info});
+    cur.timeline.push({id:pbpId,badge:'進攻',tag:info.tag,title:`${player}：${info.label}${adv.runs?` (+${adv.runs})`:''}`,desc:`對${handTag(oppPitHand)}投${oppPitName?' '+oppPitName:''}`,bases:{...LIVE.bases},balls,strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:adv.runs});
     const order=(LIVE.batOrder&&LIVE.batOrder.length)?LIVE.batOrder:(LIVE.starters||[]).filter(s=>s.order).sort((a,b)=>+a.order-+b.order).map(s=>s.player);
     let nextPlayer=player;
     if(order.length){const curIx=order.indexOf(player);LIVE.batIdx=curIx>=0?(curIx+1)%order.length:((LIVE.batIdx||0)+1)%order.length;nextPlayer=order[LIVE.batIdx]}
     LIVE.curBat={player:nextPlayer,pitches:[],rbi:0,oppPitName,oppPitNum,oppPitHand};saveLiveDraft();paint()},
-  lv_bdel(d){LIVE.innings.find(x=>x.inn===LIVE.curInn).batLogs.splice(+d.v,1);saveLiveDraft();paint()},
+  lv_bdel(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);const [rm]=cur.batLogs.splice(+d.v,1);removePbpById(cur,rm?.pbpId);saveLiveDraft();paint()},
   lv_ores(d){
     const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn),oppName=($('#lv_ob_name')?.value||'').trim(),oppNum=($('#lv_ob_num')?.value||'').trim(),oppBatHand=$('#lv_ob_hand')?.value||'R';
     const map={'1B':{label:'敵1B',H:1,SO:0,outs:0,tag:'hit'},'2B':{label:'敵2B',H:1,SO:0,outs:0,tag:'hit'},'3B':{label:'敵3B',H:1,SO:0,outs:0,tag:'hit'},'HR':{label:'敵HR',H:1,SO:0,outs:0,tag:'hit'},'BB':{label:'BB',H:0,SO:0,outs:0,tag:'bb'},'E':{label:'E',H:0,SO:0,outs:0,tag:'err'},'SO':{label:'K',H:0,SO:1,outs:1,tag:'k'},'GO':{label:'GO',H:0,SO:0,outs:1,tag:'out'},'FO':{label:'FO',H:0,SO:0,outs:1,tag:'out'},'DP':{label:'DP',H:0,SO:0,outs:2,tag:'out'}};
     const info=map[d.v];if(!info)return;
     const adv=advanceBasesOnPlay(LIVE.bases,d.v,LIVE.outs,0);
     LIVE.bases=adv.nextBases;LIVE.outs=adv.nextOuts;LIVE.oppRuns+=adv.runs;cur.oppRuns+=adv.runs;
-    cur.oppLogs.push({oppName,oppNum,oppBatHand,pitcher:cur.pit.pitcher||'',...info});
+    const pbpId=genPbpId();
+    cur.oppLogs.push({oppName,oppNum,oppBatHand,pitcher:cur.pit.pitcher||'',pbpId,...info});
     if(d.v==='BB')cur.pit.bb++;if(d.v==='SO')cur.pit.so++;if(info.outs)cur.pit.outs=Math.min(3,cur.pit.outs+info.outs);
-    cur.timeline.push({badge:'防守',tag:info.tag,title:`對手(${handTag(oppBatHand)}打)：${info.label}${adv.runs?` (失${adv.runs})`:''}`,desc:cur.pit.pitcher||'',bases:{...LIVE.bases},balls:cur.pit.balls,strikes:cur.pit.strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:adv.runs});
+    cur.timeline.push({id:pbpId,badge:'防守',tag:info.tag,title:`對手(${handTag(oppBatHand)}打)：${info.label}${adv.runs?` (失${adv.runs})`:''}`,desc:cur.pit.pitcher||'',bases:{...LIVE.bases},balls:cur.pit.balls,strikes:cur.pit.strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:adv.runs});
     LIVE.curOpp={name:oppName,num:oppNum,hand:oppBatHand};saveLiveDraft();paint()},
-  lv_odel(d){LIVE.innings.find(x=>x.inn===LIVE.curInn).oppLogs.splice(+d.v,1);saveLiveDraft();paint()},
+  lv_odel(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);const [rm]=cur.oppLogs.splice(+d.v,1);removePbpById(cur,rm?.pbpId);saveLiveDraft();paint()},
   lv_ev(d){
     const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn),side=$('#lv_ev_side')?.value||'def',note=($('#lv_ev_note')?.value||'').trim();
     const map={WP:{label:'WP',outsAdd:0,tag:'ev'},PB:{label:'PB',outsAdd:0,tag:'ev'},SB:{label:'SB',outsAdd:0,tag:'ev'},CS:{label:'CS',outsAdd:1,tag:'out'},PKO:{label:'牽制出局',outsAdd:1,tag:'out'},FC:{label:'FC',outsAdd:0,tag:'ev'},ERR:{label:'E',outsAdd:0,tag:'err'}};
     const info=map[d.v];if(!info)return;
-    cur.events.push({side,note,...info});
+    const pbpId=genPbpId();
+    cur.events.push({side,note,pbpId,...info});
     if(info.outsAdd){const next=LIVE.outs+info.outsAdd;LIVE.outs=next%3;if(next>=3)LIVE.bases={1:false,2:false,3:false};if(side==='def')cur.pit.outs=Math.min(3,cur.pit.outs+info.outsAdd)}
-    cur.timeline.push({badge:'事件',tag:info.tag,title:info.label,desc:note,bases:{...LIVE.bases},balls:cur.pit.balls,strikes:cur.pit.strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:0});
+    cur.timeline.push({id:pbpId,badge:'事件',tag:info.tag,title:info.label,desc:note,bases:{...LIVE.bases},balls:cur.pit.balls,strikes:cur.pit.strikes,outs:LIVE.outs,ourRuns:LIVE.ourRuns,oppRuns:LIVE.oppRuns,runs:0});
     if($('#lv_ev_note'))$('#lv_ev_note').value='';saveLiveDraft();paint()},
-  lv_evdel(d){LIVE.innings.find(x=>x.inn===LIVE.curInn).events.splice(+d.v,1);saveLiveDraft();paint()},
+  lv_evdel(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);const [rm]=cur.events.splice(+d.v,1);removePbpById(cur,rm?.pbpId);saveLiveDraft();paint()},
   lv_pp(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);if(d.v==='S')cur.pit.strikes++;if(d.v==='B')cur.pit.balls++;if(d.v==='F')cur.pit.fouls++;saveLiveDraft();paint()},
   lv_pp_sub(){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn);if(cur.pit.fouls>0)cur.pit.fouls--;else if(cur.pit.balls>0)cur.pit.balls--;else if(cur.pit.strikes>0)cur.pit.strikes--;saveLiveDraft();paint()},
   lv_fres(d){const cur=LIVE.innings.find(x=>x.inn===LIVE.curInn),player=$('#lv_f_player')?.value||LIVE.curFld.player,pos=$('#lv_f_pos')?.value||'';const map={PO:{label:'PO',PO:1,A:0,E:0},A:{label:'A',PO:0,A:1,E:0},E:{label:'E',PO:0,A:0,E:1}};cur.fldLogs.push({player,pos,...map[d.v]});saveLiveDraft();paint()},
@@ -660,6 +674,11 @@ const A={
   qz_next(){QUIZ_ANS=null;if(QUIZ_IDX+1>=QUIZ_BANK.length)QUIZ_DONE=true;else QUIZ_IDX++;paint()},
   qz_restart(){QUIZ_IDX=0;QUIZ_ANS=null;QUIZ_DONE=false;QUIZ_RECORDS=[];paint()},
   async qz_ai_gen(){if(P?.role!=='coach')return log('僅教練可生成題目');const tpl=GEN_TEMPLATES[GEN_PTR++%GEN_TEMPLATES.length];const id='qq_ai_'+Date.now();await setDoc(doc(db,'quiz_questions',id),{...tpl,id,ts:serverTimestamp()});QUIZ_BANK.push({...tpl,id});render()},
+  async nt_add(){if(P?.role!=='coach')return log('僅教練可新增備忘');const title=($('#nt_title')?.value||'').trim(),body=($('#nt_body')?.value||'').trim();if(!title&&!body)return log('請輸入標題或內容');await setDoc(doc(db,'team_notes','nt_'+Date.now()),{title,body,ts:serverTimestamp()});log('已新增備忘');render()},
+  nt_ed(d){EN_ID=d.id;paint()},
+  nt_cl(){EN_ID=null;paint()},
+  async nt_sv(d){if(P?.role!=='coach')return log('僅教練可修改備忘');const title=($('#ent_title')?.value||'').trim(),body=($('#ent_body')?.value||'').trim();await updateDoc(doc(db,'team_notes',d.id),{title,body,updatedAt:serverTimestamp()});EN_ID=null;log('已更新備忘');render()},
+  async nt_del(d){if(P?.role!=='coach')return log('僅教練可刪除備忘');await deleteDoc(doc(db,'team_notes',d.id));if(EN_ID===d.id)EN_ID=null;log('已刪除備忘');render()},
   pclr(){PF='';PT='';paint()},
   ptpick(d){PTARGET=d.v||'';paint();$('[aria-label="投手用球數折線圖"]')?.scrollIntoView({behavior:'smooth',block:'nearest'})},
   async padd(){
